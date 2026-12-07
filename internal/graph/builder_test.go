@@ -1255,8 +1255,9 @@ func TestBuildGraph_ExpandedClusterRendersNestedSubClusters(t *testing.T) {
 	// mainSystem is author-expanded, so its direct children render inside the
 	// mainSystem cluster. Child auth is a container WITH subunits but nothing
 	// links into it from outside — compact C1 keeps it collapsed. Child iam
-	// has an external deep link to iam.iamApi (CTX-02 chain), so iam unfolds
-	// as a nested cluster carrying its chain.
+	// has an external deep link to iam.iamApi, which AFE-01 resolves to the
+	// visible iam box — iam stays a collapsed node like auth (no chain
+	// unfolds at C1).
 	m := &parser.Model{
 		Properties: model.Properties{Name: "Test"},
 		Units: map[string]*model.Unit{
@@ -1326,19 +1327,36 @@ func TestBuildGraph_ExpandedClusterRendersNestedSubClusters(t *testing.T) {
 			"unlinked grandchildren must not flood the root")
 	}
 
-	// Chain-visible child: iam has a visible descendant (the CTX-02 chain to
-	// iam.iamApi), so it renders as a NESTED cluster with the chain inside.
-	require.Len(t, mainCluster.Clusters, 1)
-	iamCluster := mainCluster.Clusters[0]
-	require.Equal(t, "mainSystem.iam", iamCluster.ID)
+	// AFE-01: no chain unfolds — the deep-linked iam child stays a collapsed
+	// NODE with the 🔍 affordance (the deep link resolves to the visible box),
+	// and no nested cluster exists under the expanded parent.
+	assert.Empty(t, mainCluster.Clusters, "no nested chain clusters at C1 (AFE-01)")
 
-	iamNodeIDs := make(map[string]bool, len(iamCluster.Nodes))
-	for _, node := range iamCluster.Nodes {
-		iamNodeIDs[node.ID] = true
+	var iamNode *graph.Node
+
+	for _, node := range mainCluster.Nodes {
+		if node.ID == "mainSystem.iam" {
+			iamNode = node
+		}
 	}
 
-	assert.True(t, iamNodeIDs["mainSystem.iam.iamApi"],
-		"the chain target renders inside the nested iam cluster")
+	require.NotNil(t, iamNode, "deep-linked iam must render as a collapsed node inside the expanded cluster")
+	require.NotNil(t, iamNode.Label)
+	assert.Contains(t, iamNode.Label.Name, "🔍",
+		"the deep-linked collapsed container node keeps its drill affordance")
+	assert.NotContains(t, collectNodeIDs(g), "mainSystem.iam.iamApi",
+		"the hidden deep-link target must not flood the root")
+
+	// The deep link resolves to the visible iam box (node endpoint).
+	iamEdge := false
+
+	for _, edge := range g.Edges {
+		if edge.Source == "webUser" && edge.Target == "mainSystem.iam" {
+			iamEdge = true
+		}
+	}
+
+	assert.True(t, iamEdge, "the deep link must terminate at the visible iam node")
 
 	// Leaf dispatch unchanged: auditLog is a direct node of the mainSystem
 	// cluster.
@@ -1358,23 +1376,23 @@ func TestBuildGraph_ExpandedClusterRendersNestedSubClusters(t *testing.T) {
 	assert.NotContains(t, mainCluster.Label.Name, "🔍",
 		"the author-expanded mainSystem cluster label must NOT carry 🔍")
 
-	// Drill affordance URL: BuildGraphWithPath's walk must REACH nested
-	// clusters and assign the iam cluster its explore URL.
+	// Drill affordance URL: BuildGraphWithPath's walk must reach nodes inside
+	// clusters and assign the iam node its explore URL.
 	gWithPath := graph.BuildGraphWithPath(v, "", "diagram", "svg")
 	require.Len(t, gWithPath.Clusters, 1)
 
-	var iamClusterWithPath *graph.Cluster
+	var iamNodeWithPath *graph.Node
 
-	for _, nested := range gWithPath.Clusters[0].Clusters {
-		if nested.ID == "mainSystem.iam" {
-			iamClusterWithPath = nested
+	for _, node := range gWithPath.Clusters[0].Nodes {
+		if node.ID == "mainSystem.iam" {
+			iamNodeWithPath = node
 			break
 		}
 	}
 
-	require.NotNil(t, iamClusterWithPath, "nested iam cluster exists after BuildGraphWithPath")
-	assert.Equal(t, graph.ComputeExploreURL("", "mainSystem.iam", "diagram", "svg"), iamClusterWithPath.ExploreURL,
-		"the nested container cluster must get its explore URL assigned by the recursive walk")
+	require.NotNil(t, iamNodeWithPath, "iam node exists after BuildGraphWithPath")
+	assert.Equal(t, graph.ComputeExploreURL("", "mainSystem.iam", "diagram", "svg"), iamNodeWithPath.ExploreURL,
+		"the collapsed container node gets its explore URL assigned by the recursive walk")
 }
 
 // TestBuildGraph_DeepLinkTargetResolvesToCollapsedNode pins the AFE-01 graph
@@ -2880,30 +2898,42 @@ func TestClusterReferenceURL_RenderedDOT(t *testing.T) {
 		}
 	}
 
-	t.Run("chain-unfolded cluster links to the child diagram, not the docs", func(t *testing.T) {
+	t.Run("deep-linked collapsed node drills down, not the docs", func(t *testing.T) {
 		t.Parallel()
 
-		// u deep-links into s.api → the CTX-02 chain unfolds s as a collapsed
-		// cluster; s also carries a reference.
+		// u deep-links into s.api → AFE-01 keeps s a collapsed NODE (no chain
+		// cluster at C1); s also carries a reference. The drill-down wins the
+		// single URL slot and the docs render on the child diagram.
 		v := view.GenerateC1View(newModel(false))
 		g := graph.BuildGraphWithPath(v, "", "diagram", "svg")
 
-		cluster := requireCluster(t, g, "s")
-		assert.Equal(t, "https://example.com/docs/s", cluster.ReferenceURL,
-			"Cluster.ReferenceURL must carry the unit's reference exactly")
-		require.NotEmpty(t, cluster.ExploreURL,
-			"precondition: the collapsed chain cluster has a drill-down URL")
+		assert.Empty(t, g.Clusters, "AFE-01: the deep-linked unit stays a collapsed node, not a cluster")
+
+		var sNode *graph.Node
+
+		for _, node := range g.Nodes {
+			if node.ID == "s" {
+				sNode = node
+			}
+		}
+
+		require.NotNil(t, sNode, "collapsed node s must render at the top level")
+		assert.Equal(t, "https://example.com/docs/s", sNode.ReferenceURL,
+			"Node.ReferenceURL must carry the unit's reference exactly")
+		require.NotEmpty(t, sNode.ExploreURL,
+			"precondition: the collapsed node has a drill-down URL")
 
 		dotData, err := render.RenderDOT(g)
 		require.NoError(t, err)
 
 		dot := string(dotData)
-		assert.Contains(t, dot, "URL=\""+cluster.ExploreURL+"\"",
-			"the cluster URL slot must carry the drill-down (navigation is primary)")
+		assert.Contains(t, dot, "URL=\""+sNode.ExploreURL+"\"",
+			"the node URL slot must carry the drill-down (navigation is primary)")
 		assert.NotContains(t, dot, "https://example.com/docs/s",
 			"the reference must not be linked on the parent diagram")
-		assert.NotContains(t, cluster.Label.Name, "📖",
-			"no 📖 affordance on a cluster whose docs live on the child diagram")
+		require.NotNil(t, sNode.Label)
+		assert.NotContains(t, sNode.Label.Name, "📖",
+			"no 📖 affordance on a node whose docs live on the child diagram")
 	})
 
 	t.Run("author-expanded cluster title links to the docs with 📖", func(t *testing.T) {

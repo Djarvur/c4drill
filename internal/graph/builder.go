@@ -193,7 +193,7 @@ func wrapBoundaryNode(
 // as a plain node. CTX-02: UnfoldChain entries (collapsed ancestors with an
 // inserted deep-link chain) unfold the same way.
 func placeInternalEntry(boundaryCluster *Cluster, entry *view.Entry, v *view.View) {
-	if (entry.IsExpanded || entry.UnfoldChain) && len(entry.Unit.Subunits) > 0 {
+	if entryRendersAsCluster(entry) {
 		cluster := buildCluster(entry, v, renderOptsFromView(v))
 		boundaryCluster.Clusters = append(boundaryCluster.Clusters, cluster)
 
@@ -203,6 +203,21 @@ func placeInternalEntry(boundaryCluster *Cluster, entry *view.Entry, v *view.Vie
 	node := buildNode(entry, renderOptsFromView(v))
 	node.IsInCluster = true
 	boundaryCluster.Nodes = append(boundaryCluster.Nodes, node)
+}
+
+// entryRendersAsCluster reports whether the entry renders as a CLUSTER in the
+// graph: an author-declared expansion (or a CTX-02 chain-bearing collapsed
+// ancestor, C2/C3) that actually has subunits to show (D-07 — an expanded-but-
+// empty unit renders as a plain node).
+func entryRendersAsCluster(entry *view.Entry) bool {
+	return entry != nil && (entry.IsExpanded || entry.UnfoldChain) && len(entry.Unit.Subunits) > 0
+}
+
+// rendersAsClusterEntry is the path-based form of entryRendersAsCluster for
+// the edge walkers (AFE-02): an edge endpoint whose entry renders as a cluster
+// is not a legal arrow endpoint.
+func rendersAsClusterEntry(v *view.View, path string) bool {
+	return entryRendersAsCluster(v.Units[path])
 }
 
 // ensureWrapperCluster returns the wrapper cluster for a dotted ancestor path,
@@ -299,7 +314,7 @@ func buildC1ViewGraph(v *view.View, g *Graph) {
 		// CTX-02: UnfoldChain entries (collapsed ancestors with an inserted
 		// deep-link chain) unfold as clusters too, so the true
 		// link target exists as a real node inside its chain.
-		if (entry.IsExpanded || entry.UnfoldChain) && len(entry.Unit.Subunits) > 0 {
+		if entryRendersAsCluster(entry) {
 			cluster := buildVisibleCluster(entry, v, renderOptsFromView(v))
 			g.Clusters = append(g.Clusters, cluster)
 		} else {
@@ -1365,6 +1380,16 @@ func processOutgoingLinks(
 			continue
 		}
 
+		// AFE-02 (owner directive 07.12.2026), the arrow-endpoint invariant:
+		// every drawn arrow starts and ends on units rendered as NODES. An
+		// expanded figure conveys containment; its relationships live on its
+		// own drill-down view. Dropping (not re-anchoring) is the contract —
+		// anchoring on an arbitrary child fabricates relations the model does
+		// not declare (issue #23 supersession).
+		if rendersAsClusterEntry(v, path) || rendersAsClusterEntry(v, link.Peer) {
+			continue
+		}
+
 		// D-01/D-02: pair-only dedup key in resolved views; expanded mode
 		// keeps the v1.7 technology+description key (COMPAT-02). The key is
 		// computed purely from model data BEFORE any format-disabling flag is
@@ -1416,6 +1441,12 @@ func processIncomingLinks(
 
 	for _, link := range linksFrom {
 		if !isTargetInView(v.Units, link.Peer) {
+			continue
+		}
+
+		// AFE-02 mirror of the outgoing guard: the incoming edge's source
+		// (link.Peer) and target (path) must both render as nodes.
+		if rendersAsClusterEntry(v, link.Peer) || rendersAsClusterEntry(v, path) {
 			continue
 		}
 
