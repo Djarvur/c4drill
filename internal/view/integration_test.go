@@ -448,8 +448,8 @@ func TestIntegrationC1ViewNoNestedBoundaryPollution(t *testing.T) {
 
 	// AFE-01: exactly the 5 top-level units — deep links resolve to the
 	// nearest visible unit (linuxSystem) and register no chain entries.
-	// BUG-1-ROOT-COMPACT stays locked: sshd's internal link to nss also
-	// depicts nothing.
+	// The root-compact lock (quick 260831-01u) stays enforced: sshd's
+	// internal link to nss also depicts nothing.
 	assert.Len(t, v.Units, 5, "C1 should have exactly the 5 top-level units, got %d: %v",
 		len(v.Units), keys(v.Units))
 

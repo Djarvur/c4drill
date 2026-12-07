@@ -1362,6 +1362,42 @@ func recordPairAggregate(aggs map[string]*pairAggregate, key string, link model.
 	agg.add(link)
 }
 
+// edgeHasClusterEndpoint reports an AFE-02 (owner directive 07.12.2026)
+// arrow-endpoint invariant violation for a drawn pair: either logical
+// endpoint renders as a cluster. Every drawn arrow must start and end on
+// units rendered as NODES — an expanded figure conveys containment, its
+// relationships live on its own drill-down view, and dropping (not
+// re-anchoring) is the contract: anchoring on an arbitrary child fabricates
+// relations the model does not declare (issue #23 supersession).
+func edgeHasClusterEndpoint(v *view.View, source, target string) bool {
+	return rendersAsClusterEntry(v, source) || rendersAsClusterEntry(v, target)
+}
+
+// pairEdgeKey builds the D-01/D-02 dedup key for a drawn pair: pair-only in
+// resolved views; expanded mode keeps the v1.7 technology+description key
+// (COMPAT-02). Computed purely from model data BEFORE any format-disabling
+// flag is consulted — the BUG-3 invariant: flags never change merge outcomes
+// or edge topology, only styling.
+func pairEdgeKey(v *view.View, source, target string, link model.Link) string {
+	key := source + "->" + target
+	if v.AllExpanded {
+		key += ":" + link.Technology + ":" + link.Description
+	}
+
+	return key
+}
+
+// pairPenWidth derives the D-04/D-02 binary multiplicity thickness: collapsed
+// pairs (2+ links) thicken to 2.0 in resolved views; expanded mode keeps the
+// v1.7 2.0 prominence.
+func pairPenWidth(v *view.View, pairCounts map[string]int, edgeKey string) float64 {
+	if v.AllExpanded || pairCounts[edgeKey] >= 2 {
+		return 2.0
+	}
+
+	return 0.0
+}
+
 // processOutgoingLinks processes outgoing links from a unit.
 func processOutgoingLinks(
 	v *view.View,
@@ -1380,32 +1416,13 @@ func processOutgoingLinks(
 			continue
 		}
 
-		// AFE-02 (owner directive 07.12.2026), the arrow-endpoint invariant:
-		// every drawn arrow starts and ends on units rendered as NODES. An
-		// expanded figure conveys containment; its relationships live on its
-		// own drill-down view. Dropping (not re-anchoring) is the contract —
-		// anchoring on an arbitrary child fabricates relations the model does
-		// not declare (issue #23 supersession).
-		if rendersAsClusterEntry(v, path) || rendersAsClusterEntry(v, link.Peer) {
+		// AFE-02: skip links whose drawn pair touches an expanded figure.
+		if edgeHasClusterEndpoint(v, path, link.Peer) {
 			continue
 		}
 
-		// D-01/D-02: pair-only dedup key in resolved views; expanded mode
-		// keeps the v1.7 technology+description key (COMPAT-02). The key is
-		// computed purely from model data BEFORE any format-disabling flag is
-		// consulted — the BUG-3 invariant: flags never change merge outcomes
-		// or edge topology, only styling.
-		edgeKey := path + "->" + link.Peer
-		if v.AllExpanded {
-			edgeKey += ":" + link.Technology + ":" + link.Description
-		}
-
-		// D-04/D-02: binary penwidth — collapsed pairs (2+ links) thicken to
-		// 2.0 in resolved views; expanded mode keeps the v1.7 2.0 prominence.
-		penWidth := 0.0
-		if v.AllExpanded || pairCounts[edgeKey] >= 2 {
-			penWidth = 2.0
-		}
+		edgeKey := pairEdgeKey(v, path, link.Peer, link)
+		penWidth := pairPenWidth(v, pairCounts, edgeKey)
 
 		edge := createEdge(path, link.Peer, link, sourceEntry, penWidth, renderOptsFromView(v))
 
@@ -1444,28 +1461,14 @@ func processIncomingLinks(
 			continue
 		}
 
-		// AFE-02 mirror of the outgoing guard: the incoming edge's source
-		// (link.Peer) and target (path) must both render as nodes.
-		if rendersAsClusterEntry(v, link.Peer) || rendersAsClusterEntry(v, path) {
+		// AFE-02 mirror of the outgoing guard: skip links whose drawn pair
+		// touches an expanded figure.
+		if edgeHasClusterEndpoint(v, link.Peer, path) {
 			continue
 		}
 
-		// D-01/D-02: pair-only dedup key in resolved views; expanded mode
-		// keeps the v1.7 technology+description key (COMPAT-02). The key is
-		// computed purely from model data BEFORE any format-disabling flag is
-		// consulted — the BUG-3 invariant: flags never change merge outcomes
-		// or edge topology, only styling.
-		edgeKey := link.Peer + "->" + path
-		if v.AllExpanded {
-			edgeKey += ":" + link.Technology + ":" + link.Description
-		}
-
-		// D-04/D-02: binary penwidth — collapsed pairs (2+ links) thicken to
-		// 2.0 in resolved views; expanded mode keeps the v1.7 2.0 prominence.
-		penWidth := 0.0
-		if v.AllExpanded || pairCounts[edgeKey] >= 2 {
-			penWidth = 2.0
-		}
+		edgeKey := pairEdgeKey(v, link.Peer, path, link)
+		penWidth := pairPenWidth(v, pairCounts, edgeKey)
 
 		sourceEntry := v.Units[link.Peer] // Source is link.Peer for incoming links
 		edge := createEdge(link.Peer, path, link, sourceEntry, penWidth, renderOptsFromView(v))

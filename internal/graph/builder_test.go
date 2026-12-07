@@ -1308,13 +1308,7 @@ func TestBuildGraph_ExpandedClusterRendersNestedSubClusters(t *testing.T) {
 	// Compact C1: the auth subunit-container renders as a COLLAPSED NODE with
 	// the 🔍 affordance — its unlinked grandchildren (authApi, authDb) stay
 	// hidden (no whole sibling subtrees in the root).
-	var authNode *graph.Node
-
-	for _, node := range mainCluster.Nodes {
-		if node.ID == "mainSystem.auth" {
-			authNode = node
-		}
-	}
+	authNode := findNodeByID(mainCluster.Nodes, "mainSystem.auth")
 
 	require.NotNil(t, authNode,
 		"unlinked subunit-container must render as a collapsed node inside the expanded cluster")
@@ -1332,13 +1326,7 @@ func TestBuildGraph_ExpandedClusterRendersNestedSubClusters(t *testing.T) {
 	// and no nested cluster exists under the expanded parent.
 	assert.Empty(t, mainCluster.Clusters, "no nested chain clusters at C1 (AFE-01)")
 
-	var iamNode *graph.Node
-
-	for _, node := range mainCluster.Nodes {
-		if node.ID == "mainSystem.iam" {
-			iamNode = node
-		}
-	}
+	iamNode := findNodeByID(mainCluster.Nodes, "mainSystem.iam")
 
 	require.NotNil(t, iamNode, "deep-linked iam must render as a collapsed node inside the expanded cluster")
 	require.NotNil(t, iamNode.Label)
@@ -1504,7 +1492,8 @@ func TestBuildEdges_NodeEndpointInvariant(t *testing.T) {
 		return entry != nil && (entry.IsExpanded || entry.UnfoldChain) && len(entry.Unit.Subunits) > 0
 	}
 
-	views := []*view.View{clusterEndpointView()}
+	views := make([]*view.View, 0, 3)
+	views = append(views, clusterEndpointView())
 
 	for _, m := range []*parser.Model{deepClusterFixture(), deepCrossFixture(t)} {
 		views = append(views, view.GenerateC1View(m))
@@ -3988,6 +3977,18 @@ func collectClusterTree(clusters []*graph.Cluster) []*graph.Cluster {
 
 // collectNodeIDs returns the sorted multiset of every node ID reachable in the
 // graph: top-level nodes plus nodes inside the recursive cluster tree.
+// findNodeByID returns the node with the given ID from a cluster's direct
+// nodes, or nil when absent (test helper for the collapsed-node assertions).
+func findNodeByID(nodes []*graph.Node, id string) *graph.Node {
+	for _, node := range nodes {
+		if node.ID == id {
+			return node
+		}
+	}
+
+	return nil
+}
+
 func collectNodeIDs(g *graph.Graph) []string {
 	ids := make([]string, 0, len(g.Nodes))
 	for _, n := range g.Nodes {
