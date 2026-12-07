@@ -343,10 +343,11 @@ func TestIntegrationLinksWithExternalBoundary(t *testing.T) {
 }
 
 // TestIntegrationC1ViewNoNestedBoundaryPollution verifies that deeply nested
-// subunit links do not pollute C1 with arbitrary boundary nodes: only the
-// ancestor chains of DEPICTED LINK TARGETS are added (CTX-02) — internal links
-// (sshd -> nss) still depict nothing, and no other nested unit appears.
-// This is the regression test for the bug where C1 showed ~100 nodes instead of ~5.
+// subunit links do not pollute C1 with arbitrary boundary nodes: no nested
+// unit ever appears (AFE-01 — C1 resolves deep links to the nearest visible
+// unit instead of unfolding chains), and internal links (sshd -> nss) depict
+// nothing. This is the regression test for the bug where C1 showed ~100 nodes
+// instead of ~5.
 func TestIntegrationC1ViewNoNestedBoundaryPollution(t *testing.T) {
 	t.Parallel()
 
@@ -445,13 +446,11 @@ func TestIntegrationC1ViewNoNestedBoundaryPollution(t *testing.T) {
 	v := view.GenerateC1View(m)
 	require.NotNil(t, v)
 
-	// The 5 top-level units plus exactly 7 CTX-02 chain entries for depicted
-	// link targets: sshAuth+sshd (sshUser), localIDP+grpcAPIs+authAPI+sessionAPI
-	// (webUser), rbac (adminUser). BUG-1-ROOT-COMPACT: sshd's own link to nss
-	// is INTERNAL to linuxSystem (source and target share the top-level
-	// system), so it no longer chains nss into the root — internal links stay
-	// collapsed and the root stays compact.
-	assert.Len(t, v.Units, 12, "C1 should have 5 top-level units + 7 chain entries, got %d: %v",
+	// AFE-01: exactly the 5 top-level units — deep links resolve to the
+	// nearest visible unit (linuxSystem) and register no chain entries.
+	// BUG-1-ROOT-COMPACT stays locked: sshd's internal link to nss also
+	// depicts nothing.
+	assert.Len(t, v.Units, 5, "C1 should have exactly the 5 top-level units, got %d: %v",
 		len(v.Units), keys(v.Units))
 
 	// Verify each expected top-level node is present
@@ -461,40 +460,50 @@ func TestIntegrationC1ViewNoNestedBoundaryPollution(t *testing.T) {
 	assert.Contains(t, v.Units, "keycloak")
 	assert.Contains(t, v.Units, "linuxSystem")
 
-	// CTX-02: the ancestor chains of depicted link targets are visible
-	// entries (Units + VisiblePaths), staying in scope (no boundary flags).
-	for _, chainPath := range []string{
+	// No nested unit appears — the chains of the deep-link targets
+	// (sshAuth/sshd, localIDP/grpcAPIs/authAPI/sessionAPI, rbac) stay hidden.
+	for _, hiddenPath := range []string{
 		"linuxSystem.sshAuth", "linuxSystem.sshAuth.sshd",
 		"linuxSystem.localIDP", "linuxSystem.localIDP.grpcAPIs",
 		"linuxSystem.localIDP.grpcAPIs.authAPI", "linuxSystem.localIDP.grpcAPIs.sessionAPI",
-		"linuxSystem.rbac",
+		"linuxSystem.rbac", "linuxSystem.sshAuth.nss",
 	} {
-		entry := v.Units[chainPath]
-		require.NotNil(t, entry, "chain entry %s must exist", chainPath)
-		assert.True(t, v.VisiblePaths[chainPath], "chain entry %s must be a visible path", chainPath)
-		assert.False(t, entry.IsBoundary, "chain entry %s stays in scope", chainPath)
-		assert.False(t, entry.IsExternal, "chain entry %s stays in scope", chainPath)
+		assert.Nil(t, v.Units[hiddenPath], "nested unit %s must stay hidden at C1", hiddenPath)
+		assert.False(t, v.VisiblePaths[hiddenPath], "nested unit %s must not be a visible path", hiddenPath)
 	}
 
-	// fix 260831-01u (root-compact): the internal sshd -> nss link produces no chain
-	// entry and no boundary edge — nss stays hidden.
-	assert.Nil(t, v.Units["linuxSystem.sshAuth.nss"],
-		"internal links must not chain their targets into the root")
+	// Every deep link resolves to the collapsed linuxSystem box.
+	for _, actor := range []string{"webUser", "sshUser", "adminUser"} {
+		entry := v.Units[actor]
+		require.NotNil(t, entry)
+		require.NotEmpty(t, entry.ResolvedLinks, "%s keeps its resolved link(s)", actor)
 
-	assert.Nil(t, v.Units["linuxSystem"].ResolvedLinks)
+		for _, link := range entry.ResolvedLinks {
+			assert.Equal(t, "linuxSystem", link.Peer,
+				"%s's deep link must resolve to the collapsed box", actor)
+		}
+	}
 
-	// linuxSystem should have [+] indicator and the chain-unfold marker
-	assert.True(t, v.Units["linuxSystem"].HasSubunits)
-	assert.True(t, v.Units["linuxSystem"].UnfoldChain)
+	// The nested authAPI's keycloak link aggregates onto the collapsed
+	// ancestor: its source resolves to linuxSystem (nearest visible unit).
+	linux := v.Units["linuxSystem"]
+	require.NotNil(t, linux)
+	require.NotNil(t, linux.ResolvedLinks)
+	require.Len(t, linux.ResolvedLinks, 1)
+	assert.Equal(t, "keycloak", linux.ResolvedLinks[0].Peer)
+
+	// linuxSystem keeps its [+] indicator and never gains the unfold marker.
+	assert.True(t, linux.HasSubunits)
+	assert.False(t, linux.UnfoldChain)
 }
 
 // TestBuildGraphExpandedC1VisibleSubunitEdges verifies at graph level that
 // visible subunits of an expanded C1 unit render inside the parent cluster
 // (skipped as top-level nodes — duplicate node IDs would break DOT), and that
-// resolved edges terminate at the TRUE target (CTX-02) — the chain entry
-// inside the visible subunit's nested cluster. CTX-03: a visible subunit WITH
-// subunits (sshAuth) renders as a NESTED cluster inside the parent cluster —
-// not as a flat node.
+// resolved edges terminate at the NEAREST VISIBLE UNIT (AFE-01): a visible
+// subunit that itself has hidden subunits (sshAuth) renders as a plain NODE —
+// never as a chain-unfolded nested cluster — keeping its drill-down for the
+// hidden detail.
 func TestBuildGraphExpandedC1VisibleSubunitEdges(t *testing.T) {
 	t.Parallel()
 
@@ -509,34 +518,36 @@ func TestBuildGraphExpandedC1VisibleSubunitEdges(t *testing.T) {
 		assert.NotEqual(t, sshAuthPath, node.ID, "visible subunit must not render as top-level node")
 	}
 
-	// The cluster renders the visible subunit — as a nested cluster (CTX-03),
-	// since sshAuth itself has subunits.
+	// The expanded parent renders as ONE cluster whose children are the
+	// visible subunit NODES — no nested chain clusters at C1.
 	require.Len(t, g.Clusters, 1)
 	cluster := g.Clusters[0]
 	assert.Equal(t, linuxSystemPath, cluster.ID)
+	assert.Empty(t, cluster.Clusters, "no nested cluster: sshAuth renders as a node (AFE-01)")
 
-	var sshAuthCluster *graph.Cluster
+	sshAuthNode := false
 
-	for _, nested := range cluster.Clusters {
-		if nested.ID == sshAuthPath {
-			sshAuthCluster = nested
+	for _, node := range cluster.Nodes {
+		if node.ID == sshAuthPath {
+			sshAuthNode = true
 		}
 	}
 
-	require.NotNil(t, sshAuthCluster, "cluster must contain nested cluster "+sshAuthPath)
-	assert.NotEmpty(t, sshAuthCluster.Nodes, "the nested sshAuth cluster unfolds its children")
+	require.True(t, sshAuthNode, "cluster must contain the visible subunit node "+sshAuthPath)
 
-	// D-07 as refined by CTX-02: the edge terminates at the TRUE target —
-	// the chain entry inside the nested sshAuth cluster — not the parent.
+	// AFE-01: the edge terminates at the nearest visible unit — the sshAuth
+	// node — never at a hidden chain target.
 	edgeFound := false
 
 	for _, edge := range g.Edges {
-		if edge.Source == webUserPath && edge.Target == sshAuthPath+".sshd" {
+		if edge.Source == webUserPath && edge.Target == sshAuthPath {
 			edgeFound = true
 		}
+
+		assert.NotContains(t, edge.Target, ".sshd", "no edge may reach the hidden chain target")
 	}
 
-	assert.True(t, edgeFound, "expected edge webUser -> "+sshAuthPath+".sshd")
+	assert.True(t, edgeFound, "expected edge webUser -> "+sshAuthPath)
 
 	// RenderDOT must succeed — duplicate node IDs would break rendering
 	dot, err := render.RenderDOT(g)
@@ -545,11 +556,12 @@ func TestBuildGraphExpandedC1VisibleSubunitEdges(t *testing.T) {
 }
 
 // TestBuildGraphExpandedC1VisibleSubunitExploreLink documents the side effect
-// of visible-subunit entries in v.Units: BuildGraphWithPath can now look up
-// the entry when deciding explore links, so a visible subunit WITH subunits
+// of visible-subunit entries in v.Units: BuildGraphWithPath can look up the
+// entry when deciding explore links, so a visible subunit WITH hidden subunits
 // (sshAuth) gets an ExploreURL for drill-down to its C2 diagram (which
-// auto-generation produces since it has subunits). CTX-03: the subunit renders
-// as a nested cluster, so the explore URL lives on Cluster.ExploreURL.
+// auto-generation produces since it has subunits). AFE-01: the subunit renders
+// as a NODE inside the parent cluster, so the explore URL lives on
+// Node.ExploreURL.
 func TestBuildGraphExpandedC1VisibleSubunitExploreLink(t *testing.T) {
 	t.Parallel()
 
@@ -560,17 +572,17 @@ func TestBuildGraphExpandedC1VisibleSubunitExploreLink(t *testing.T) {
 	require.NotNil(t, g)
 	require.Len(t, g.Clusters, 1)
 
-	var sshAuthCluster *graph.Cluster
+	var sshAuthNode *graph.Node
 
-	for _, nested := range g.Clusters[0].Clusters {
-		if nested.ID == sshAuthPath {
-			sshAuthCluster = nested
+	for _, node := range g.Clusters[0].Nodes {
+		if node.ID == sshAuthPath {
+			sshAuthNode = node
 		}
 	}
 
-	require.NotNil(t, sshAuthCluster, "cluster must contain nested cluster "+sshAuthPath)
-	assert.NotEmpty(t, sshAuthCluster.ExploreURL,
-		"the nested sshAuth cluster keeps its drill-down explore URL")
+	require.NotNil(t, sshAuthNode, "cluster must contain the visible subunit node "+sshAuthPath)
+	assert.NotEmpty(t, sshAuthNode.ExploreURL,
+		"the sshAuth node keeps its drill-down explore URL")
 }
 
 // keys returns the keys of a map for error messages.
@@ -589,10 +601,8 @@ func TestIntegrationC1EdgeResolution(t *testing.T) {
 
 	m := &parser.Model{
 		Properties: model.Properties{Name: "Test"},
-		// UnitOrder pins the definition order the assertions assume: the
-		// deep-linking actor is walked BEFORE the target system, so the CTX-02
-		// chain exists when the handler's own link resolves. Without it the
-		// map-key fallback randomizes the walk order and the test flakes.
+		// UnitOrder pins the definition order so the resolved-link assertions
+		// are deterministic (the map-key fallback would randomize the walk).
 		UnitOrder: []string{"webUser", "system"},
 		Units: map[string]*model.Unit{
 			"webUser": {
@@ -628,22 +638,21 @@ func TestIntegrationC1EdgeResolution(t *testing.T) {
 	v := view.GenerateC1View(m)
 	require.NotNil(t, v)
 
-	// 2 top-level units (webUser, system), the external boundary node
-	// (externaldb), and the CTX-02 chain entries (system.api,
-	// system.api.handler) for the depicted deep-link target.
-	assert.Len(t, v.Units, 5)
+	// AFE-01: 2 top-level units (webUser, system) plus the external boundary
+	// node (externaldb) — no chain entries for the deep-link target.
+	assert.Len(t, v.Units, 3)
 
-	// webUser's link terminates at the TRUE target (CTX-02) — the chain entry
-	// added beneath the collapsed system ancestor.
+	// webUser's link resolves to the nearest visible unit — the collapsed
+	// system box — never to the hidden handler.
 	if assert.NotNil(t, v.Units["webUser"].ResolvedLinks) {
-		assert.Equal(t, "system.api.handler", v.Units["webUser"].ResolvedLinks[0].Peer)
+		assert.Equal(t, "system", v.Units["webUser"].ResolvedLinks[0].Peer)
 	}
 
-	// handler is now a depicted chain entry, so ITS externaldb link is
-	// recorded on the handler entry (true source), not the collapsed system.
-	if assert.NotNil(t, v.Units["system.api.handler"].ResolvedLinks) {
-		assert.Equal(t, "externaldb", v.Units["system.api.handler"].ResolvedLinks[0].Peer)
+	// The nested handler's externaldb link aggregates onto the collapsed
+	// ancestor: its source resolves to the system box.
+	if assert.NotNil(t, v.Units["system"].ResolvedLinks) {
+		assert.Equal(t, "externaldb", v.Units["system"].ResolvedLinks[0].Peer)
 	}
 
-	assert.Nil(t, v.Units["system"].ResolvedLinks)
+	assert.Nil(t, v.Units["system.api.handler"])
 }
