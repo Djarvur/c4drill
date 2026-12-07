@@ -65,6 +65,7 @@ None open. (v1.15 concerns — WRAP golden churn, LBL-03 legend pin — resolved
 
 | # | Description | Date | Commit | Status | Directory |
 |---|-------------|------|--------|--------|-----------|
+| 261207-afe | No arrows on expanded figures (owner directive 07.12.2026): C1 root stops unfolding CTX-02 deep-link chains (author-declared expansions only), builder drops cluster-endpoint edges, converter compound ltail/lhead machinery removed; deepcross golden re-pinned, README/skills root rule (v1.28) | 2026-12-07 | 08d9727 | Complete | [261207-afe-no-arrows-on-expanded-figures](./quick/261207-afe-no-arrows-on-expanded-figures/) |
 | 261016-mxp | Raise c4d parse budget 10x (valid ~110KB models tripped the hardcoded 1M pigeon bound), add --max-expressions flag (0 = uncapped), make the budget error name the limit and the flag; restore DSL-native line extraction on the named-parse (check/render) error path | 2026-10-16 | 605a892 | Complete | [261016-mxp-raise-c4d-parse-budget-and-add-flag](./quick/261016-mxp-raise-c4d-parse-budget-and-add-flag/) |
 | 260831-01u | Fix three rendering bugs from todos/pending: root diagram bloated by ancestor wrapping (bisect: ships in v1.21.0 CTX-02/CTX-03, not b2447da), --no-labels narrowed to edge labels only, edge merge made flag-invariant via builder-assigned Edge.Name | 2026-08-30 | 72afbbb | Needs Review (2 human items) | [260831-01u-fix-three-rendering-bugs-from-todos-pend](./quick/260831-01u-fix-three-rendering-bugs-from-todos-pend/) |
 
