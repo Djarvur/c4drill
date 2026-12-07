@@ -1255,8 +1255,9 @@ func TestBuildGraph_ExpandedClusterRendersNestedSubClusters(t *testing.T) {
 	// mainSystem is author-expanded, so its direct children render inside the
 	// mainSystem cluster. Child auth is a container WITH subunits but nothing
 	// links into it from outside — compact C1 keeps it collapsed. Child iam
-	// has an external deep link to iam.iamApi (CTX-02 chain), so iam unfolds
-	// as a nested cluster carrying its chain.
+	// has an external deep link to iam.iamApi, which AFE-01 resolves to the
+	// visible iam box — iam stays a collapsed node like auth (no chain
+	// unfolds at C1).
 	m := &parser.Model{
 		Properties: model.Properties{Name: "Test"},
 		Units: map[string]*model.Unit{
@@ -1307,13 +1308,7 @@ func TestBuildGraph_ExpandedClusterRendersNestedSubClusters(t *testing.T) {
 	// Compact C1: the auth subunit-container renders as a COLLAPSED NODE with
 	// the 🔍 affordance — its unlinked grandchildren (authApi, authDb) stay
 	// hidden (no whole sibling subtrees in the root).
-	var authNode *graph.Node
-
-	for _, node := range mainCluster.Nodes {
-		if node.ID == "mainSystem.auth" {
-			authNode = node
-		}
-	}
+	authNode := findNodeByID(mainCluster.Nodes, "mainSystem.auth")
 
 	require.NotNil(t, authNode,
 		"unlinked subunit-container must render as a collapsed node inside the expanded cluster")
@@ -1326,19 +1321,30 @@ func TestBuildGraph_ExpandedClusterRendersNestedSubClusters(t *testing.T) {
 			"unlinked grandchildren must not flood the root")
 	}
 
-	// Chain-visible child: iam has a visible descendant (the CTX-02 chain to
-	// iam.iamApi), so it renders as a NESTED cluster with the chain inside.
-	require.Len(t, mainCluster.Clusters, 1)
-	iamCluster := mainCluster.Clusters[0]
-	require.Equal(t, "mainSystem.iam", iamCluster.ID)
+	// AFE-01: no chain unfolds — the deep-linked iam child stays a collapsed
+	// NODE with the 🔍 affordance (the deep link resolves to the visible box),
+	// and no nested cluster exists under the expanded parent.
+	assert.Empty(t, mainCluster.Clusters, "no nested chain clusters at C1 (AFE-01)")
 
-	iamNodeIDs := make(map[string]bool, len(iamCluster.Nodes))
-	for _, node := range iamCluster.Nodes {
-		iamNodeIDs[node.ID] = true
+	iamNode := findNodeByID(mainCluster.Nodes, "mainSystem.iam")
+
+	require.NotNil(t, iamNode, "deep-linked iam must render as a collapsed node inside the expanded cluster")
+	require.NotNil(t, iamNode.Label)
+	assert.Contains(t, iamNode.Label.Name, "🔍",
+		"the deep-linked collapsed container node keeps its drill affordance")
+	assert.NotContains(t, collectNodeIDs(g), "mainSystem.iam.iamApi",
+		"the hidden deep-link target must not flood the root")
+
+	// The deep link resolves to the visible iam box (node endpoint).
+	iamEdge := false
+
+	for _, edge := range g.Edges {
+		if edge.Source == "webUser" && edge.Target == "mainSystem.iam" {
+			iamEdge = true
+		}
 	}
 
-	assert.True(t, iamNodeIDs["mainSystem.iam.iamApi"],
-		"the chain target renders inside the nested iam cluster")
+	assert.True(t, iamEdge, "the deep link must terminate at the visible iam node")
 
 	// Leaf dispatch unchanged: auditLog is a direct node of the mainSystem
 	// cluster.
@@ -1358,39 +1364,38 @@ func TestBuildGraph_ExpandedClusterRendersNestedSubClusters(t *testing.T) {
 	assert.NotContains(t, mainCluster.Label.Name, "🔍",
 		"the author-expanded mainSystem cluster label must NOT carry 🔍")
 
-	// Drill affordance URL: BuildGraphWithPath's walk must REACH nested
-	// clusters and assign the iam cluster its explore URL.
+	// Drill affordance URL: BuildGraphWithPath's walk must reach nodes inside
+	// clusters and assign the iam node its explore URL.
 	gWithPath := graph.BuildGraphWithPath(v, "", "diagram", "svg")
 	require.Len(t, gWithPath.Clusters, 1)
 
-	var iamClusterWithPath *graph.Cluster
+	var iamNodeWithPath *graph.Node
 
-	for _, nested := range gWithPath.Clusters[0].Clusters {
-		if nested.ID == "mainSystem.iam" {
-			iamClusterWithPath = nested
+	for _, node := range gWithPath.Clusters[0].Nodes {
+		if node.ID == "mainSystem.iam" {
+			iamNodeWithPath = node
 			break
 		}
 	}
 
-	require.NotNil(t, iamClusterWithPath, "nested iam cluster exists after BuildGraphWithPath")
-	assert.Equal(t, graph.ComputeExploreURL("", "mainSystem.iam", "diagram", "svg"), iamClusterWithPath.ExploreURL,
-		"the nested container cluster must get its explore URL assigned by the recursive walk")
+	require.NotNil(t, iamNodeWithPath, "iam node exists after BuildGraphWithPath")
+	assert.Equal(t, graph.ComputeExploreURL("", "mainSystem.iam", "diagram", "svg"), iamNodeWithPath.ExploreURL,
+		"the collapsed container node gets its explore URL assigned by the recursive walk")
 }
 
-// TestBuildGraph_DeepLinkTargetRendersInsideUnfoldedCluster pins the CTX-02
-// graph contract: a collapsed ancestor whose chain was inserted for a deep
-// link target renders as a RECURSIVE cluster (the UnfoldChain dispatch), the
-// true target renders as a real node inside its chain, and the link edge
-// terminates at that node — no dangling endpoint that graphviz would
-// materialize as an implicit top-level node.
-func TestBuildGraph_DeepLinkTargetRendersInsideUnfoldedCluster(t *testing.T) {
+// TestBuildGraph_DeepLinkTargetResolvesToCollapsedNode pins the AFE-01 graph
+// contract: a deep link into a collapsed unit keeps that unit a plain
+// top-level NODE at C1 — the link edge terminates at the node, nothing under
+// the ancestor is depicted, and no chain cluster unfolds.
+func TestBuildGraph_DeepLinkTargetResolvesToCollapsedNode(t *testing.T) {
 	t.Parallel()
 
 	// Same minimal shape as the view-layer deepLinkChainModel (view package):
 	// webApp links to linuxSystem.sshAuth.sshd while linuxSystem is NOT
-	// author-expanded — the chain must unfold it.
+	// author-expanded — the link must resolve to the collapsed box.
 	m := &parser.Model{
 		Properties: model.Properties{Name: "Test"},
+		UnitOrder:  []string{"webApp", "linuxSystem"},
 		Units: map[string]*model.Unit{
 			"webApp": {
 				Type: model.TypeContainer,
@@ -1421,49 +1426,206 @@ func TestBuildGraph_DeepLinkTargetRendersInsideUnfoldedCluster(t *testing.T) {
 	g := graph.BuildGraph(v)
 	require.NotNil(t, g)
 
-	// (i) linuxSystem must NOT render as a plain top-level node.
+	// (i) linuxSystem renders as a plain top-level node — the collapsed box.
+	linuxNode := false
+
 	for _, node := range g.Nodes {
-		assert.NotEqual(t, "linuxSystem", node.ID,
-			"the chain-bearing collapsed ancestor must not render as a plain top-level node")
-	}
-
-	// (ii) it renders as a cluster containing the nested chain cluster with
-	// the true target inside.
-	require.Len(t, g.Clusters, 1, "linuxSystem must unfold as a cluster")
-
-	var sshAuthCluster *graph.Cluster
-
-	for _, nested := range g.Clusters[0].Clusters {
-		if nested.ID == "linuxSystem.sshAuth" {
-			sshAuthCluster = nested
-			break
+		if node.ID == "linuxSystem" {
+			linuxNode = true
 		}
 	}
 
-	require.NotNil(t, sshAuthCluster,
-		"linuxSystem cluster must contain the nested linuxSystem.sshAuth chain cluster")
+	require.True(t, linuxNode, "the collapsed ancestor must render as a plain top-level node")
 
-	sshdInside := false
+	// (ii) no cluster unfolds: nothing under linuxSystem is depicted.
+	assert.Empty(t, g.Clusters, "C1 never unfolds a chain cluster (AFE-01)")
 
-	for _, node := range sshAuthCluster.Nodes {
-		if node.ID == "linuxSystem.sshAuth.sshd" {
-			sshdInside = true
-		}
-	}
-
-	assert.True(t, sshdInside, "the true link target must render inside its container chain")
-
-	// (iii) some edge terminates at the TRUE target — no dangling endpoint
-	// (graphviz would materialize an implicit top-level node for it).
-	trueTargetEdge := false
+	// (iii) the link edge terminates at the collapsed node.
+	collapsedEdge := false
 
 	for _, edge := range g.Edges {
-		if edge.Source == "linuxSystem.sshAuth.sshd" || edge.Target == "linuxSystem.sshAuth.sshd" {
-			trueTargetEdge = true
+		if edge.Source == "webApp" && edge.Target == "linuxSystem" {
+			collapsedEdge = true
 		}
+
+		assert.NotContains(t, edge.Source, "sshAuth", "no edge may reach the hidden chain")
+		assert.NotContains(t, edge.Target, "sshAuth", "no edge may reach the hidden chain")
 	}
 
-	assert.True(t, trueTargetEdge, "an edge must terminate at the true deep-link target")
+	assert.True(t, collapsedEdge, "the deep link must terminate at the collapsed box node")
+}
+
+// TestBuildEdges_DropsClusterEndpointEdges pins AFE-02 (owner directive
+// 07.12.2026): no generated view draws an edge whose logical endpoint renders
+// as a CLUSTER. buildEdges DROPS such links — an expanded figure conveys
+// containment; its relationships live on its own drill-down view. Re-anchoring
+// on an arbitrary child (the superseded issue #23 mechanism) fabricates
+// relations the model does not declare.
+func TestBuildEdges_DropsClusterEndpointEdges(t *testing.T) {
+	t.Parallel()
+
+	v := clusterEndpointView()
+
+	g := graph.BuildGraph(v)
+	require.NotNil(t, g)
+
+	// sys renders as a cluster (author-expanded with subunits), agg as a
+	// chain-unfolded cluster: edges into sys and out of agg must be DROPPED;
+	// the plain node↔node edge survives.
+	require.Len(t, g.Edges, 1, "only the node-endpoint edge may survive, got: %s", edgePairs(g.Edges))
+	assert.Equal(t, "user", g.Edges[0].Source)
+	assert.Equal(t, "db", g.Edges[0].Target)
+}
+
+// TestBuildEdges_NodeEndpointInvariant is the companion lock: EVERY surviving
+// edge endpoint is node-rendered — the entry exists and does not render as a
+// cluster (neither author-expanded nor chain-unfolded with subunits). Expressed
+// over the hand-built violating view from the drop test above (whose
+// cluster-endpoint links must already be gone) and generated C1 views of
+// nested fixtures.
+func TestBuildEdges_NodeEndpointInvariant(t *testing.T) {
+	t.Parallel()
+
+	rendersAsCluster := func(v *view.View, path string) bool {
+		entry := v.Units[path]
+
+		return entry != nil && (entry.IsExpanded || entry.UnfoldChain) && len(entry.Unit.Subunits) > 0
+	}
+
+	views := make([]*view.View, 0, 3)
+	views = append(views, clusterEndpointView())
+
+	for _, m := range []*parser.Model{deepClusterFixture(), deepCrossFixture(t)} {
+		views = append(views, view.GenerateC1View(m))
+	}
+
+	for _, v := range views {
+		require.NotNil(t, v)
+
+		g := graph.BuildGraph(v)
+		require.NotNil(t, g)
+
+		for _, edge := range g.Edges {
+			assert.False(t, rendersAsCluster(v, edge.Source),
+				"edge source %s must render as a node", edge.Source)
+			assert.False(t, rendersAsCluster(v, edge.Target),
+				"edge target %s must render as a node", edge.Target)
+		}
+	}
+}
+
+// clusterEndpointView hand-builds the AFE-02 violating view: edges whose
+// source/target entries render as clusters (author-expanded sys,
+// chain-unfolded agg). Shared by the drop test and the invariant test.
+func clusterEndpointView() *view.View {
+	v := &view.View{
+		Level:     view.LevelC1,
+		UnitOrder: []string{"user", "sys", "db", "agg"},
+		Units: map[string]*view.Entry{
+			"user": {FullPath: "user", Unit: &model.Unit{Type: model.TypePerson, Name: "User"}},
+			"sys": {
+				FullPath: "sys", IsExpanded: true,
+				Unit: &model.Unit{
+					Type: model.TypeSystem, Name: "Sys",
+					Subunits: map[string]*model.Unit{
+						"api": {Type: model.TypeContainer, Name: "API"},
+					},
+				},
+			},
+			"db":  {FullPath: "db", Unit: &model.Unit{Type: model.TypeDb, Name: "DB"}},
+			"agg": {
+				FullPath: "agg", UnfoldChain: true,
+				Unit: &model.Unit{
+					Type: model.TypeSystem, Name: "Agg",
+					Subunits: map[string]*model.Unit{
+						"k": {Type: model.TypeContainer, Name: "K"},
+					},
+				},
+			},
+		},
+	}
+
+	v.Units["user"].ResolvedLinks = []model.Link{{Peer: "sys"}, {Peer: "db"}}
+	v.Units["agg"].ResolvedLinks = []model.Link{{Peer: "db"}}
+
+	return v
+}
+
+// deepClusterFixture is the issue-#23 shape: an author-expanded system whose
+// nested components link across collapsed subtrees — after AFE-01/02 the
+// aggregated edges land on the visible subunit NODES.
+func deepClusterFixture() *parser.Model {
+	m := &parser.Model{
+		Properties: model.Properties{Name: "Repro", Expanded: []string{"s"}},
+		UnitOrder:  []string{"u", "s"},
+		Units: map[string]*model.Unit{
+			"u": {
+				Type: model.TypePerson,
+				Name: "U",
+				Links: []model.Link{
+					{Peer: "s.edge.gw.router", Kind: model.KindReadWrite},
+				},
+			},
+			"s": {
+				Type: model.TypeSystem,
+				Name: "S",
+				SubunitOrder: []string{"edge", "aaa"},
+				Subunits: map[string]*model.Unit{
+					"edge": {
+						Type: model.TypeBox,
+						Name: "Edge",
+						SubunitOrder: []string{"gw"},
+						Subunits: map[string]*model.Unit{
+							"gw": {
+								Type: model.TypeContainer,
+								Name: "GW",
+								SubunitOrder: []string{"router", "apikeys"},
+								Subunits: map[string]*model.Unit{
+									"router":  {Type: model.TypeComponent, Name: "R"},
+									"apikeys": {Type: model.TypeComponent, Name: "K"},
+								},
+							},
+						},
+					},
+					"aaa": {
+						Type: model.TypeContainer,
+						Name: "AAA",
+						SubunitOrder: []string{"keys"},
+						Subunits: map[string]*model.Unit{
+							"keys": {Type: model.TypeComponent, Name: "Keys"},
+						},
+					},
+				},
+			},
+		},
+	}
+	m.Units["s"].Subunits["edge"].Subunits["gw"].Subunits["apikeys"].Links = []model.Link{
+		{Peer: "s.aaa.keys", Kind: model.KindRead},
+	}
+
+	return m
+}
+
+// deepCrossFixture parses the committed deepcross fixture (shared with the
+// root golden) for invariant walks.
+func deepCrossFixture(t *testing.T) *parser.Model {
+	t.Helper()
+
+	m, err := parser.ParseFile(filepath.Join("..", "..", "cmd", "c4drill", "testdata", "deepcross.toml"))
+	require.NoError(t, err, "parse deepcross fixture")
+
+	return m
+}
+
+// edgePairs formats an edge list for failure messages.
+func edgePairs(edges []*graph.Edge) string {
+	pairs := make([]string, 0, len(edges))
+
+	for _, e := range edges {
+		pairs = append(pairs, e.Source+"->"+e.Target)
+	}
+
+	return strings.Join(pairs, ", ")
 }
 
 // TestC1RootStaysCompactOnDeepCrossFixture pins BUG-1-ROOT-COMPACT: the
@@ -1471,19 +1633,16 @@ func TestBuildGraph_DeepLinkTargetRendersInsideUnfoldedCluster(t *testing.T) {
 // links, external actors deep-linking into nested subunits, author-expanded
 // nested-heavy systems — is a COMPACT context diagram. It depicts exactly:
 // top-level units (the author-expanded systems as clusters), the expanded
-// units' direct visible subunits, external/boundary nodes, and CTX-02
-// deep-link chain paths to true targets. Never whole sibling subtrees or the
-// entire model (the reported regression: root ≈ expanded, 55 → 260 titles).
+// units' direct visible subunits, and external/boundary nodes. Never deep-link
+// chains (AFE-01), whole sibling subtrees, or the entire model (the reported
+// regression: root ≈ expanded, 55 → 260 titles).
 //
 // Expected set derived by hand from testdata/deepcross.toml:
 //   - boundary: adminCli, metricsScraper, mobileUser, webUser;
-//   - actors (expanded) → identity cluster with chain leaves sessionMgr and
-//     tokenApi (deep links from webUser/mobileUser from OUTSIDE actors);
-//     audit renders as its collapsed node (its children ledger/archive are
-//     linked only from INSIDE actors — internal detail, not visible);
-//   - yic (expanded) → pipeline ⊃ ingest ⊃ api (chain from adminCli's
-//     linkFrom and actors' cross-system archive link), store ⊃ warehouse
-//     (chain from metricsScraper); writer is linked only from inside yic.
+//   - actors (expanded) → identity and audit as collapsed NODES (their
+//     children are linked only from INSIDE actors or via deep links that
+//     AFE-01 resolves to the visible box);
+//   - yic (expanded) → pipeline as its collapsed node.
 //
 // The test parses the fixture TOML directly (precedent:
 // TestViewAncestorChainInvariant) so the pin and the committed golden share
@@ -1491,8 +1650,7 @@ func TestBuildGraph_DeepLinkTargetRendersInsideUnfoldedCluster(t *testing.T) {
 func TestC1RootStaysCompactOnDeepCrossFixture(t *testing.T) {
 	t.Parallel()
 
-	m, err := parser.ParseFile(filepath.Join("..", "..", "cmd", "c4drill", "testdata", "deepcross.toml"))
-	require.NoError(t, err, "parse deepcross fixture")
+	m := deepCrossFixture(t)
 
 	v := view.GenerateC1View(m)
 	require.NotNil(t, v)
@@ -1502,9 +1660,8 @@ func TestC1RootStaysCompactOnDeepCrossFixture(t *testing.T) {
 
 	expected := []string{
 		"adminCli", "metricsScraper", "mobileUser", "webUser",
-		"actors.audit",
-		"actors.identity.sessionMgr", "actors.identity.tokenApi",
-		"yic.pipeline.ingest.api", "yic.pipeline.store.warehouse",
+		"actors.audit", "actors.identity",
+		"yic.pipeline",
 	}
 
 	sort.Strings(expected)
@@ -1512,10 +1669,9 @@ func TestC1RootStaysCompactOnDeepCrossFixture(t *testing.T) {
 	assert.Equal(t, expected, collectNodeIDs(g),
 		"the non-expanded root must depict exactly the compact C1 set — no whole sibling subtrees")
 
-	// Every edge endpoint must be depicted: a node, or a cluster ID — a
-	// resolved edge may legitimately point at a depicted container; how the
-	// converter emits edges whose target is a cluster is pre-existing
-	// behavior outside this pin.
+	// Every edge endpoint must be depicted AND node-rendered (AFE-02): the
+	// clusters are the author-expanded actors/yic containers, and no edge may
+	// start or end on either.
 	depicted := make(map[string]bool, len(expected))
 
 	for _, id := range expected {
@@ -1526,9 +1682,17 @@ func TestC1RootStaysCompactOnDeepCrossFixture(t *testing.T) {
 		depicted[c.ID] = true
 	}
 
+	rendersAsCluster := func(path string) bool {
+		entry := v.Units[path]
+
+		return entry != nil && (entry.IsExpanded || entry.UnfoldChain) && len(entry.Unit.Subunits) > 0
+	}
+
 	for _, e := range g.Edges {
 		assert.True(t, depicted[e.Source], "edge source %s must be depicted", e.Source)
 		assert.True(t, depicted[e.Target], "edge target %s must be depicted", e.Target)
+		assert.False(t, rendersAsCluster(e.Source), "edge source %s must render as a node", e.Source)
+		assert.False(t, rendersAsCluster(e.Target), "edge target %s must render as a node", e.Target)
 	}
 }
 
@@ -2723,30 +2887,42 @@ func TestClusterReferenceURL_RenderedDOT(t *testing.T) {
 		}
 	}
 
-	t.Run("chain-unfolded cluster links to the child diagram, not the docs", func(t *testing.T) {
+	t.Run("deep-linked collapsed node drills down, not the docs", func(t *testing.T) {
 		t.Parallel()
 
-		// u deep-links into s.api → the CTX-02 chain unfolds s as a collapsed
-		// cluster; s also carries a reference.
+		// u deep-links into s.api → AFE-01 keeps s a collapsed NODE (no chain
+		// cluster at C1); s also carries a reference. The drill-down wins the
+		// single URL slot and the docs render on the child diagram.
 		v := view.GenerateC1View(newModel(false))
 		g := graph.BuildGraphWithPath(v, "", "diagram", "svg")
 
-		cluster := requireCluster(t, g, "s")
-		assert.Equal(t, "https://example.com/docs/s", cluster.ReferenceURL,
-			"Cluster.ReferenceURL must carry the unit's reference exactly")
-		require.NotEmpty(t, cluster.ExploreURL,
-			"precondition: the collapsed chain cluster has a drill-down URL")
+		assert.Empty(t, g.Clusters, "AFE-01: the deep-linked unit stays a collapsed node, not a cluster")
+
+		var sNode *graph.Node
+
+		for _, node := range g.Nodes {
+			if node.ID == "s" {
+				sNode = node
+			}
+		}
+
+		require.NotNil(t, sNode, "collapsed node s must render at the top level")
+		assert.Equal(t, "https://example.com/docs/s", sNode.ReferenceURL,
+			"Node.ReferenceURL must carry the unit's reference exactly")
+		require.NotEmpty(t, sNode.ExploreURL,
+			"precondition: the collapsed node has a drill-down URL")
 
 		dotData, err := render.RenderDOT(g)
 		require.NoError(t, err)
 
 		dot := string(dotData)
-		assert.Contains(t, dot, "URL=\""+cluster.ExploreURL+"\"",
-			"the cluster URL slot must carry the drill-down (navigation is primary)")
+		assert.Contains(t, dot, "URL=\""+sNode.ExploreURL+"\"",
+			"the node URL slot must carry the drill-down (navigation is primary)")
 		assert.NotContains(t, dot, "https://example.com/docs/s",
 			"the reference must not be linked on the parent diagram")
-		assert.NotContains(t, cluster.Label.Name, "📖",
-			"no 📖 affordance on a cluster whose docs live on the child diagram")
+		require.NotNil(t, sNode.Label)
+		assert.NotContains(t, sNode.Label.Name, "📖",
+			"no 📖 affordance on a node whose docs live on the child diagram")
 	})
 
 	t.Run("author-expanded cluster title links to the docs with 📖", func(t *testing.T) {
@@ -3801,6 +3977,18 @@ func collectClusterTree(clusters []*graph.Cluster) []*graph.Cluster {
 
 // collectNodeIDs returns the sorted multiset of every node ID reachable in the
 // graph: top-level nodes plus nodes inside the recursive cluster tree.
+// findNodeByID returns the node with the given ID from a cluster's direct
+// nodes, or nil when absent (test helper for the collapsed-node assertions).
+func findNodeByID(nodes []*graph.Node, id string) *graph.Node {
+	for _, node := range nodes {
+		if node.ID == id {
+			return node
+		}
+	}
+
+	return nil
+}
+
 func collectNodeIDs(g *graph.Graph) []string {
 	ids := make([]string, 0, len(g.Nodes))
 	for _, n := range g.Nodes {

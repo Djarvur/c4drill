@@ -241,12 +241,15 @@ func TestIntegrationGraphWithNodesRendersNodeIDs(t *testing.T) {
 
 //nolint:paralleltest // go-graphviz WASM engine has concurrency issues
 func TestIntegrationPartiallyExpandedChainKeepsCollapsedSubtreeEdges(t *testing.T) {
-	// Issue #23: an author-expanded container chain plus a deep actor link
-	// leaves some chain levels rendered as CLUSTERS. The aggregated edges of
-	// the still-collapsed components under those clusters (apikeys -> aaa)
-	// used to vanish at the converter (endpoints without cgraph nodes were
-	// skipped). They must render as compound edges clipped at the cluster
-	// boundary (ltail/lhead) instead of disappearing.
+	// Issue #23, superseded form (owner directive 07.12.2026): an
+	// author-expanded system plus a deep actor link keeps the root at
+	// author-declared granularity — the deep target's chain never unfolds
+	// (AFE-01) and the aggregated edges of the still-collapsed components
+	// (apikeys -> aaa) draw between the NEAREST VISIBLE NODE PAIR
+	// (s.edge -> s.aaa) instead of vanishing. #23's intent (aggregates must
+	// not disappear) is preserved; its frame-anchoring mechanism (compound
+	// ltail/lhead clipped at a cluster) is removed — every arrow starts and
+	// ends on a unit rendered as a node.
 	m := &parser.Model{
 		Properties: model.Properties{Name: "Repro", Expanded: []string{"s"}},
 		UnitOrder:  []string{"u", "s"},
@@ -298,31 +301,34 @@ func TestIntegrationPartiallyExpandedChainKeepsCollapsedSubtreeEdges(t *testing.
 	v := view.GenerateC1View(m)
 	g := graph.BuildGraph(v)
 
-	// Graph level: the aggregated edge from the deep-link chain cluster to
-	// the visible sibling exists (aggregated to the nearest visible pair).
+	// Graph level: the aggregated edge from the collapsed subtree to the
+	// visible sibling exists — aggregated to the nearest visible NODE pair.
 	var aggregated bool
 
 	for _, e := range g.Edges {
-		if e.Source == "s.edge.gw" && e.Target == "s.aaa" {
+		if e.Source == "s.edge" && e.Target == "s.aaa" {
 			aggregated = true
 		}
 	}
 
 	require.True(t, aggregated,
-		"the collapsed-subtree edge must aggregate to the nearest visible pair (s.edge.gw -> s.aaa)")
+		"the collapsed-subtree edge must aggregate to the nearest visible node pair (s.edge -> s.aaa)")
 
-	// Render level: the edge must actually be DRAWN. The chain container
-	// renders as a cluster, so the edge anchors on a node inside it and clips
-	// at the cluster boundary (compound ltail), never silently dropped.
+	// Render level: both edges actually DRAW, node to node.
 	svg, err := render.RenderSVG(g)
 	require.NoError(t, err)
 
 	svgStr := string(svg)
 
-	assert.Contains(t, svgStr, "u&#45;&gt;s.edge.gw.router",
-		"the deep actor link still terminates at its true target node")
-	assert.Contains(t, svgStr, "s.edge.gw.router&#45;&gt;s.aaa",
-		"the aggregated collapsed-subtree edge renders (anchored inside cluster s.edge.gw)")
+	assert.Contains(t, svgStr, "u&#45;&gt;s.edge",
+		"the deep actor link resolves to and draws at the visible node s.edge")
+	assert.Contains(t, svgStr, "s.edge&#45;&gt;s.aaa",
+		"the aggregated collapsed-subtree edge draws between the visible node pair")
+
+	// The compound machinery is gone: no frame-clipped arrows, ever.
+	assert.NotContains(t, svgStr, "ltail", "no compound ltail may be emitted")
+	assert.NotContains(t, svgStr, "lhead", "no compound lhead may be emitted")
+	assert.NotContains(t, svgStr, "compound=true", "the compound graph flag may not be set")
 }
 
 //nolint:paralleltest // go-graphviz WASM engine has concurrency issues
