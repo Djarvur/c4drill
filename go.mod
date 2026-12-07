@@ -5,7 +5,7 @@ go 1.26.1
 require (
 	github.com/agnivade/levenshtein v1.2.1
 	github.com/mna/pigeon v1.3.0
-	github.com/onokonem/go-graphviz v0.11.0
+	github.com/onokonem/go-graphviz v0.14.0
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
@@ -15,7 +15,6 @@ require (
 require (
 	git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3 // indirect
 	github.com/bep/debounce v1.2.1 // indirect
-	github.com/disintegration/imaging v1.6.2 // indirect
 	github.com/flopp/go-findfont v0.1.0 // indirect
 	github.com/fogleman/gg v1.3.0 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
