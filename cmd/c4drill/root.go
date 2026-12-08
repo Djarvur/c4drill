@@ -328,8 +328,16 @@ func collectExpandedPaths(m *parser.Model) []string {
 	paths := make([]string, 0, 1+len(m.Units))
 	paths = append(paths, "") // Always include C1
 
-	// Recursively find units with subunits (auto-detect expandable units)
-	for name, unit := range m.Units {
+	// Deterministic figure order per m.UnitOrder (front-end authoring order);
+	// render order feeds the WASM engine's process-global object counter
+	// (quick 261208-ee8) — the previous m.Units map range permuted it per
+	// process, so untouched figures churned bytes across runs.
+	for _, name := range m.UnitOrder {
+		unit := m.Units[name]
+		if unit == nil {
+			continue
+		}
+
 		paths = append(paths, collectExpandableUnitPaths(name, unit)...)
 	}
 
