@@ -10,6 +10,12 @@ version: 2.0.0
 definitions — in the TOML format or the compact C4D format — without
 prior training.
 
+**Mirror sync:** The rendered example artifacts under `skill/examples/` are
+mirrored byte-identically into `plugins/c4drill/skills/c4drill-toml/` and
+`plugins/c4drill/opencode/skills/c4drill-toml/`. When regenerating examples,
+update all three copies in the same commit — CI enforces this via `diff -r`
+in the Validate Examples workflow.
+
 **Target:** Generic LLM (model-agnostic). Works with Claude Code, Cursor,
 OpenCode, or any AI with skill support.
 
