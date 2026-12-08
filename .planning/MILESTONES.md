@@ -1,4 +1,4 @@
-## Quick 261208-ee8 Stable SVG Output (Shipped: 2026-12-08 — not yet tagged)
+## Quick 261208-ee8 Stable SVG Output (Shipped: 2026-12-08 — product release v1.29.0, PR #60, tag on 02b2517)
 
 Quick task (not a milestone). User report: minimal schema-description edits
 regenerated ALL SVGs. Root cause (debug session svg-regen-all): no
