@@ -2,6 +2,7 @@
 package output
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -53,6 +54,23 @@ func (w *Writer) BaseDir() string {
 	return w.baseDir
 }
 
+// writeIfChanged writes data to fullPath only when the bytes on disk differ,
+// so unchanged diagrams keep their mtime — minimal schema edits no longer
+// rewrite untouched SVGs or spam VCS diffs (quick 261208-ee8). A read error
+// other than not-exists falls through to os.WriteFile, which reports the
+// real error — fail-fast behavior preserved.
+func writeIfChanged(fullPath string, data []byte) error {
+	if existing, err := os.ReadFile(fullPath); err == nil && bytes.Equal(existing, data) {
+		return nil // identical bytes: skip the write, preserve mtime
+	}
+
+	if err := os.WriteFile(fullPath, data, filePermission); err != nil {
+		return fmt.Errorf("write output file %s: %w", fullPath, err)
+	}
+
+	return nil
+}
+
 // Write writes rendered data to the appropriate output path.
 // For C1 (Context level, empty unitPath): {basename}.{format}
 // For C2/C3 (expanded units): {basename}/{unit-path}.{format}
@@ -76,9 +94,9 @@ func (w *Writer) Write(basename, unitPath, format string, data []byte) error {
 		return fmt.Errorf("create output directory %s: %w", dir, err)
 	}
 
-	// Write file (fail fast on error)
-	if err := os.WriteFile(fullPath, data, filePermission); err != nil {
-		return fmt.Errorf("write output file %s: %w", fullPath, err)
+	// Write file (fail fast on error; skipped when bytes are unchanged)
+	if err := writeIfChanged(fullPath, data); err != nil {
+		return err
 	}
 
 	return nil
@@ -96,9 +114,9 @@ func (w *Writer) WriteExpanded(basename, format string, data []byte) error {
 		return fmt.Errorf("create output directory %s: %w", dir, err)
 	}
 
-	// Write file (fail fast on error)
-	if err := os.WriteFile(fullPath, data, filePermission); err != nil {
-		return fmt.Errorf("write output file %s: %w", fullPath, err)
+	// Write file (fail fast on error; skipped when bytes are unchanged)
+	if err := writeIfChanged(fullPath, data); err != nil {
+		return err
 	}
 
 	return nil
