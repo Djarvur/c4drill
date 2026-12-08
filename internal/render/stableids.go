@@ -13,8 +13,6 @@ import (
 // figure, with the name segment constant because converter.go never calls
 // SetName), so the emitted bytes must be canonicalized at the source
 // (quick 261208-ee8).
-//
-//nolint:gochecknoglobals // compiled once, like wasmMutex (render.go)
 var stableGraphIDRe = regexp.MustCompile(`a_graph0_\d+`)
 
 // applyStableGraphIDs renumbers every a_graph0_N object id in SVG bytes to a

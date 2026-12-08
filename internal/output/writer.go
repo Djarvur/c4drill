@@ -60,6 +60,7 @@ func (w *Writer) BaseDir() string {
 // other than not-exists falls through to os.WriteFile, which reports the
 // real error — fail-fast behavior preserved.
 func writeIfChanged(fullPath string, data []byte) error {
+	//nolint:gosec // G304: fullPath is the caller-owned output path the adjacent os.WriteFile already targets
 	if existing, err := os.ReadFile(fullPath); err == nil && bytes.Equal(existing, data) {
 		return nil // identical bytes: skip the write, preserve mtime
 	}
