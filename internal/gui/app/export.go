@@ -24,6 +24,7 @@ import (
 	"github.com/Djarvur/c4drill/internal/parser"
 	"github.com/Djarvur/c4drill/internal/peer"
 	"github.com/Djarvur/c4drill/internal/render"
+	"github.com/Djarvur/c4drill/internal/rendercache"
 	"github.com/Djarvur/c4drill/internal/template"
 	"github.com/Djarvur/c4drill/internal/validator"
 	"github.com/Djarvur/c4drill/internal/view"
@@ -71,6 +72,13 @@ func (a *App) Export(rel string, opts RenderOptions, format, outDir string) (*Ex
 		return nil, fmt.Errorf("create export dir: %w", err)
 	}
 
+	// The per-figure render-skip cache, the SAME helper the CLI's runRoot
+	// uses: a figure whose inputs are unchanged AND whose on-disk output is
+	// byte-identical to the recorded render skips the layout call entirely
+	// (quick 261209-1kf).
+	rc := rendercache.New(outDir)
+	defer func() { _ = rc.Flush() }() // cache persistence is an optimization, never a correctness requirement
+
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
@@ -79,7 +87,7 @@ func (a *App) Export(rel string, opts RenderOptions, format, outDir string) (*Ex
 		return nil, err
 	}
 
-	files, err := exportView(m, a.basenameOf(rel), opts, format, output.NewWriter(outDir))
+	files, err := exportView(m, a.basenameOf(rel), opts, format, output.NewWriter(outDir), rc)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +151,7 @@ func (a *App) pipelineFromDisk(abs string) (*parser.Model, error) {
 // exportView renders one view in the requested format and writes it with the
 // CLI's writer conventions, returning the written file paths.
 func exportView(
-	m *parser.Model, basename string, opts RenderOptions, format string, writer *output.Writer,
+	m *parser.Model, basename string, opts RenderOptions, format string, writer *output.Writer, rc *rendercache.Cache,
 ) ([]string, error) {
 	unitPath := opts.Target
 
@@ -179,6 +187,15 @@ func exportView(
 	case format == FormatPNG:
 		return writePNGView(g, basename, unitPath, writer)
 	default:
+		// Render-skip guard (quick 261209-1kf), mirroring the CLI's
+		// processView: the figure on disk is already byte-identical to what
+		// these inputs produce, so neither the layout call nor the write is
+		// needed. plantuml figures keep full renders in v1 — they write
+		// through their own .puml layout.
+		if skipUnchangedExportFigure(rc, writer, g, basename, unitPath, format) {
+			return []string{writtenPath(basename, unitPath, format)}, nil
+		}
+
 		data, rerr := renderExport(g, format)
 		if rerr != nil {
 			return nil, rerr
@@ -188,8 +205,24 @@ func exportView(
 			return nil, fmt.Errorf("write: %w", werr)
 		}
 
+		rc.RecordFigure(writer, g, basename, unitPath, format, data)
+
 		return []string{writtenPath(basename, unitPath, format)}, nil
 	}
+}
+
+// skipUnchangedExportFigure reports whether the render can be skipped for the
+// exported figure: the cache holds a matching manifest entry whose recorded
+// output is byte-identical to the file on disk. plantuml figures are
+// excluded — they write through their own .puml layout (quick 261209-1kf).
+func skipUnchangedExportFigure(
+	rc *rendercache.Cache, writer *output.Writer, g *graph.Graph, basename, unitPath, format string,
+) bool {
+	if format == FormatPlantUML {
+		return false
+	}
+
+	return rc.SkipFigure(writer, g, basename, unitPath, format)
 }
 
 // viewForTarget generates the view for a render target: "" → C1, one segment

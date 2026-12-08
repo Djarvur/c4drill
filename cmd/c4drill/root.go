@@ -17,6 +17,7 @@ import (
 	"github.com/Djarvur/c4drill/internal/parser"
 	"github.com/Djarvur/c4drill/internal/peer"
 	"github.com/Djarvur/c4drill/internal/render"
+	"github.com/Djarvur/c4drill/internal/rendercache"
 	"github.com/Djarvur/c4drill/internal/template"
 	"github.com/Djarvur/c4drill/internal/validator"
 	"github.com/Djarvur/c4drill/internal/view"
@@ -198,6 +199,12 @@ func runRoot(cmd *cobra.Command, args []string) error {
 	// Create output writer
 	writer := output.NewWriter(outDir)
 
+	// The per-figure render-skip cache: a figure whose inputs are unchanged
+	// AND whose on-disk output is byte-identical to the recorded render skips
+	// the WASM layout call entirely (quick 261209-1kf).
+	rc := rendercache.New(outDir)
+	defer func() { _ = rc.Flush() }() // cache persistence is an optimization, never a correctness requirement
+
 	// Handle --expanded mode (skip normal C1/C2/C3 generation)
 	if expanded {
 		return processExpandedView(m, basename, writer)
@@ -208,7 +215,7 @@ func runRoot(cmd *cobra.Command, args []string) error {
 
 	// Stage 3-6: Generate all views and write
 	for _, unitPath := range expandedPaths {
-		if err := processView(m, unitPath, basename, writer); err != nil {
+		if err := processView(m, unitPath, basename, writer, rc); err != nil {
 			return err
 		}
 	}
@@ -378,7 +385,7 @@ func collectExpandableUnitPaths(parentPath string, unit *model.Unit) []string {
 }
 
 // processView generates a view, builds graph, renders, and writes.
-func processView(m *parser.Model, unitPath, basename string, writer *output.Writer) error {
+func processView(m *parser.Model, unitPath, basename string, writer *output.Writer, rc *rendercache.Cache) error {
 	// Generate appropriate view based on path
 	var v *view.View
 
@@ -395,24 +402,23 @@ func processView(m *parser.Model, unitPath, basename string, writer *output.Writ
 		return fmt.Errorf("%w: %q", errGenerateView, unitPath)
 	}
 
-	// PLAIN-01: thread --plain onto every generated view so the graph builder
-	// suppresses author-custom formatting (PLAIN-02). KEY-01: the granular
-	// switches thread the same way onto every view. LBL-02: --no-labels too.
-	// EDGES: --edges threads as the invocation-global override (D-03) — the
-	// builder applies it after the plain zeroing, so explicit user intent
-	// survives --plain (D-05/GEDGE-06).
-	v.Plain = plain
-	v.NoColors = noColors
-	v.NoStyles = noStyles
-	v.NoLength = noLength
-	v.NoRank = noRank
-	v.NoLabels = noLabels
-	v.EdgesOverride = edges
+	applyRenderFlags(v)
 
 	// Build graph with navigation
 	g := graph.BuildGraphWithPath(v, unitPath, basename, format)
 	if g == nil {
 		return fmt.Errorf("%w: %q", errBuildGraph, unitPath)
+	}
+
+	// Render-skip guard (quick 261209-1kf): the figure on disk is already
+	// byte-identical to what these inputs produce, so neither the layout
+	// call nor the write is needed. png and plantuml figures keep full
+	// renders in v1 — a png figure writes TWO files (the raster plus its
+	// sibling HTML navigation doc), so skipping on the raster alone could
+	// leave a deleted sibling unrecovered, and plantuml writes through its
+	// own .puml layout.
+	if skipUnchangedFigure(rc, writer, g, basename, unitPath, format) {
+		return nil
 	}
 
 	// Render with output directory for icon extraction (SVG/HTML use the same
@@ -445,7 +451,39 @@ func processView(m *parser.Model, unitPath, basename string, writer *output.Writ
 		return fmt.Errorf("write: %w", err)
 	}
 
+	rc.RecordFigure(writer, g, basename, unitPath, format, data)
+
 	return nil
+}
+
+// skipUnchangedFigure reports whether the render can be skipped for the
+// figure: the cache holds a matching manifest entry whose recorded output is
+// byte-identical to the file on disk. png and plantuml figures are excluded —
+// they fan out through multi-file helpers whose sibling artifacts a
+// single-file skip could strand (quick 261209-1kf).
+func skipUnchangedFigure(
+	rc *rendercache.Cache, writer *output.Writer, g *graph.Graph, basename, unitPath, format string,
+) bool {
+	if format == formatPNG || format == formatPlantUML {
+		return false
+	}
+
+	return rc.SkipFigure(writer, g, basename, unitPath, format)
+}
+
+// applyRenderFlags threads the CLI's render flags onto every generated view:
+// --plain (PLAIN-01/PLAIN-02), the granular switches (KEY-01), --no-labels
+// (LBL-02) and --edges as the invocation-global override (D-03) — the
+// builder applies it after the plain zeroing, so explicit user intent
+// survives --plain (D-05/GEDGE-06).
+func applyRenderFlags(v *view.View) {
+	v.Plain = plain
+	v.NoColors = noColors
+	v.NoStyles = noStyles
+	v.NoLength = noLength
+	v.NoRank = noRank
+	v.NoLabels = noLabels
+	v.EdgesOverride = edges
 }
 
 // writePlantUMLView renders the diagram as a C4-PlantUML source document
