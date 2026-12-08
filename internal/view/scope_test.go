@@ -1438,16 +1438,18 @@ func TestGenerateC1View_ExpandedUnitExposesVisibleSubunits(t *testing.T) {
 	assert.True(t, v.VisiblePaths[sshAuthPath])
 	assert.True(t, v.VisiblePaths[webAPIPath])
 
-	// CTX-02: the grandchild sshd is a deep-link target (webUser links to it),
-	// so it joins as a visible chain entry beneath the visible subunit.
-	assert.True(t, v.VisiblePaths[sshAuthPath+".sshd"])
-	assert.Contains(t, v.Units, sshAuthPath+".sshd")
+	// AFE-01 (owner directive 07.12.2026): the grandchild sshd stays HIDDEN at
+	// C1 even though webUser deep-links to it — the root never unfolds chains;
+	// the link resolves to the nearest visible unit (asserted by the
+	// ResolvesToVisibleSubunit test below).
+	assert.NotContains(t, v.Units, sshAuthPath+".sshd")
+	assert.False(t, v.VisiblePaths[sshAuthPath+".sshd"])
 }
 
-// D-07 as refined by CTX-02: a link to a hidden grandchild under a visible
-// subunit resolves to the TRUE target — the chain entry added beneath the
-// visible subunit — not to the collapsed visible subunit or the top-level
-// ancestor.
+// D-07 as refined by AFE-01 (owner directive 07.12.2026): a link to a hidden
+// grandchild under a visible subunit resolves to the NEAREST VISIBLE UNIT —
+// the visible subunit itself — never to the hidden true target and never via
+// a registered chain.
 func TestGenerateC1View_ResolvesToVisibleSubunit(t *testing.T) {
 	t.Parallel()
 
@@ -1458,13 +1460,12 @@ func TestGenerateC1View_ResolvesToVisibleSubunit(t *testing.T) {
 	require.NotNil(t, webUser)
 	require.NotNil(t, webUser.ResolvedLinks)
 	require.Len(t, webUser.ResolvedLinks, 1)
-	assert.Equal(t, sshAuthPath+".sshd", webUser.ResolvedLinks[0].Peer)
-	assert.NotEqual(t, linuxSystemPath, webUser.ResolvedLinks[0].Peer)
+	assert.Equal(t, sshAuthPath, webUser.ResolvedLinks[0].Peer)
+	assert.NotEqual(t, sshAuthPath+".sshd", webUser.ResolvedLinks[0].Peer)
 
-	// The chain entry is registered and the depicted ancestor is marked for
-	// unfolding.
-	assert.True(t, v.VisiblePaths[sshAuthPath+".sshd"])
-	assert.True(t, v.Units[sshAuthPath].UnfoldChain)
+	// No chain entry is registered and no entry is marked for unfolding.
+	assert.False(t, v.VisiblePaths[sshAuthPath+".sshd"])
+	assert.False(t, v.Units[sshAuthPath].UnfoldChain)
 }
 
 // D-09: the edge source also resolves to its deepest visible ancestor — a
@@ -1501,8 +1502,8 @@ func TestGenerateC1View_WithinClusterEdge(t *testing.T) {
 	assert.Nil(t, v.Units[linuxSystemPath].ResolvedLinks)
 }
 
-// D-08: a link to a hidden grandchild produces ONLY the true-target edge — no
-// redundant parent-level edge is added.
+// D-08: a link to a hidden grandchild produces ONLY the nearest-visible-unit
+// edge — no redundant parent-level edge is added.
 func TestGenerateC1View_NoRedundantParentEdge(t *testing.T) {
 	t.Parallel()
 
@@ -1512,7 +1513,7 @@ func TestGenerateC1View_NoRedundantParentEdge(t *testing.T) {
 	webUser := v.Units[webUserPath]
 	require.NotNil(t, webUser)
 	require.Len(t, webUser.ResolvedLinks, 1)
-	assert.Equal(t, sshAuthPath+".sshd", webUser.ResolvedLinks[0].Peer)
+	assert.Equal(t, sshAuthPath, webUser.ResolvedLinks[0].Peer)
 }
 
 // D-11: box grouping units follow the SAME resolution rules as systems — no
@@ -1530,12 +1531,12 @@ func TestGenerateC1View_BoxResolutionParity(t *testing.T) {
 	assert.Contains(t, v.Units, sshAuthPath)
 	assert.True(t, v.VisiblePaths[sshAuthPath])
 
-	// Target resolves to the TRUE target under the visible child (D-07, CTX-02)
+	// Target resolves to the visible child itself (D-07, AFE-01)
 	webUser := v.Units[webUserPath]
 	require.NotNil(t, webUser)
 	require.NotNil(t, webUser.ResolvedLinks)
 	require.Len(t, webUser.ResolvedLinks, 1)
-	assert.Equal(t, sshAuthPath+".sshd", webUser.ResolvedLinks[0].Peer)
+	assert.Equal(t, sshAuthPath, webUser.ResolvedLinks[0].Peer)
 
 	// Source resolves to the visible child (D-09)
 	sshAuth := v.Units[sshAuthPath]
@@ -1549,11 +1550,12 @@ func TestGenerateC1View_BoxResolutionParity(t *testing.T) {
 	assert.Nil(t, v.Units[linuxSystemPath].ResolvedLinks)
 }
 
-// CTX-02: a C1 link whose true target lies under a collapsed top-level
-// ancestor keeps the target's container chain — the ancestor chain from the
-// depicted ancestor down to the target is added as visible entries, and the
-// resolved link points at the TRUE target, not the collapsed ancestor.
-func TestGenerateC1View_DeepLinkTargetKeepsContainerChain(t *testing.T) {
+// AFE-01 (owner directive 07.12.2026): a C1 link whose true target lies under
+// a collapsed top-level ancestor resolves to the COLLAPSED ANCESTOR BOX — the
+// nearest visible unit. The root renders expanded clusters only for
+// author-declared expansions; CTX-02 deep-link chains are a C2/C3 contract
+// (they keep the true-target semantics on the drill-down views).
+func TestGenerateC1View_DeepLinkTargetResolvesToCollapsedAncestor(t *testing.T) {
 	t.Parallel()
 
 	m := deepLinkChainModel()
@@ -1561,44 +1563,97 @@ func TestGenerateC1View_DeepLinkTargetKeepsContainerChain(t *testing.T) {
 	v := view.GenerateC1View(m)
 	require.NotNil(t, v)
 
-	// (a) the ancestor chain down to the true target is registered
-	require.Contains(t, v.Units, "linuxSystem.sshAuth")
-	require.Contains(t, v.Units, "linuxSystem.sshAuth.sshd")
+	// (a) NO ancestor chain is registered — the nested units stay hidden
+	require.NotContains(t, v.Units, "linuxSystem.sshAuth")
+	require.NotContains(t, v.Units, "linuxSystem.sshAuth.sshd")
+	assert.False(t, v.VisiblePaths["linuxSystem.sshAuth"])
+	assert.False(t, v.VisiblePaths["linuxSystem.sshAuth.sshd"])
 
-	// (b) chain entries are visible paths (the top-level skip contract)
-	assert.True(t, v.VisiblePaths["linuxSystem.sshAuth"])
-	assert.True(t, v.VisiblePaths["linuxSystem.sshAuth.sshd"])
-
-	// (c) chain entries are in-scope real units — no boundary/external flags
-	sshAuth := v.Units["linuxSystem.sshAuth"]
-	require.NotNil(t, sshAuth)
-	assert.False(t, sshAuth.IsBoundary)
-	assert.False(t, sshAuth.IsExternal)
-	assert.Equal(t, "SSH Auth", sshAuth.Unit.Name)
-
-	sshd := v.Units["linuxSystem.sshAuth.sshd"]
-	require.NotNil(t, sshd)
-	assert.False(t, sshd.IsBoundary)
-	assert.False(t, sshd.IsExternal)
-	assert.Equal(t, "SSHD", sshd.Unit.Name)
-
-	// (d) the resolved link points at the TRUE target
+	// (b) the resolved link points at the collapsed ancestor box
 	webApp := v.Units["webApp"]
 	require.NotNil(t, webApp)
 	require.NotNil(t, webApp.ResolvedLinks)
 	require.Len(t, webApp.ResolvedLinks, 1)
-	assert.Equal(t, "linuxSystem.sshAuth.sshd", webApp.ResolvedLinks[0].Peer)
-	assert.NotEqual(t, "linuxSystem", webApp.ResolvedLinks[0].Peer)
+	assert.Equal(t, "linuxSystem", webApp.ResolvedLinks[0].Peer)
+	assert.NotEqual(t, "linuxSystem.sshAuth.sshd", webApp.ResolvedLinks[0].Peer)
 
-	// (e) the collapsed depicted ancestor is marked for chain unfolding
+	// (c) the collapsed ancestor keeps its containment affordance and never
+	// gains the unfold marker
 	linuxSystem := v.Units["linuxSystem"]
 	require.NotNil(t, linuxSystem)
-	assert.True(t, linuxSystem.UnfoldChain)
+	assert.True(t, linuxSystem.HasSubunits, "the collapsed box keeps its [+] containment hint")
+	assert.False(t, linuxSystem.UnfoldChain, "C1 never marks chain unfolding")
 	assert.False(t, linuxSystem.IsExpanded, "the ancestor was NOT author-expanded")
+
+	// (d) the view stays compact: exactly the two top-level units
+	assert.Len(t, v.Units, 2)
+}
+
+// AFE-01, reporter's shape: an external ACTOR deep-linking into a collapsed
+// system's nested unit (user -> server1.mgmt.gateway) resolves to the
+// collapsed top-level box at C1 — no chain registration, no UnfoldChain, the
+// box keeps its drill affordance for the C2 view where the true target lives.
+func TestGenerateC1View_ActorDeepLinkResolvesToCollapsedBox(t *testing.T) {
+	t.Parallel()
+
+	m := &parser.Model{
+		Properties: model.Properties{Name: "Reporter Shape"},
+		UnitOrder:  []string{"user", "server1"},
+		Units: map[string]*model.Unit{
+			"user": {
+				Type: model.TypePerson,
+				Name: "User",
+				Links: []model.Link{
+					{Peer: "server1.mgmt.gateway"},
+				},
+			},
+			"server1": {
+				Type:         model.TypeSystem,
+				Name:         "Server 1",
+				SubunitOrder: []string{"mgmt"},
+				Subunits: map[string]*model.Unit{
+					"mgmt": {
+						Type:         model.TypeContainer,
+						Name:         "Mgmt",
+						SubunitOrder: []string{"gateway"},
+						Subunits: map[string]*model.Unit{
+							"gateway": {Type: model.TypeComponent, Name: "Gateway"},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	v := view.GenerateC1View(m)
+	require.NotNil(t, v)
+
+	// The deep link resolves to the collapsed top-level box.
+	user := v.Units["user"]
+	require.NotNil(t, user)
+	require.NotNil(t, user.ResolvedLinks)
+	require.Len(t, user.ResolvedLinks, 1)
+	assert.Equal(t, "server1", user.ResolvedLinks[0].Peer)
+
+	// Nothing under the collapsed ancestor is registered.
+	assert.NotContains(t, v.Units, "server1.mgmt")
+	assert.NotContains(t, v.Units, "server1.mgmt.gateway")
+	assert.False(t, v.VisiblePaths["server1.mgmt"])
+	assert.False(t, v.VisiblePaths["server1.mgmt.gateway"])
+
+	// No entry carries the unfold marker; the box keeps its affordance.
+	for path, entry := range v.Units {
+		assert.False(t, entry.UnfoldChain, "entry %s must not gain UnfoldChain", path)
+	}
+
+	assert.True(t, v.Units["server1"].HasSubunits)
+	assert.Len(t, v.Units, 2)
 }
 
 // CTX-02 boundary lock: links to external top-level peers keep today's
-// boundary-node behavior — no chain entries, no UnfoldChain marking.
+// boundary-node behavior — no chain entries, no UnfoldChain marking. After
+// AFE-01 this generalizes: at C1 NO link ever chains (see
+// TestGenerateC1View_DeepLinkTargetResolvesToCollapsedAncestor).
 func TestGenerateC1View_ExternalLinkNoChain(t *testing.T) {
 	t.Parallel()
 
