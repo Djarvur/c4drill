@@ -72,20 +72,29 @@ func writeIfChanged(fullPath string, data []byte) error {
 	return nil
 }
 
+// RelPath returns the relative output path for a figure: C1 (empty unitPath)
+// lands flat at {basename}.{format}; C2/C3 dotted paths become directory
+// hierarchies under {basename}. The render-skip cache and Write share this
+// ONE layout so manifest keys and written files always agree (quick
+// 261209-1kf).
+func RelPath(basename, unitPath, format string) string {
+	if unitPath == "" {
+		// C1: flat file at {basename}.{format}
+		return fmt.Sprintf("%s.%s", basename, format)
+	}
+
+	// C2/C3: directory hierarchy from dotted path
+	dirPath := strings.ReplaceAll(unitPath, ".", string(filepath.Separator))
+
+	return filepath.Join(basename, dirPath+"."+format)
+}
+
 // Write writes rendered data to the appropriate output path.
 // For C1 (Context level, empty unitPath): {basename}.{format}
 // For C2/C3 (expanded units): {basename}/{unit-path}.{format}
 // Dotted paths are converted to directory hierarchies (e.g., "mainapp.api" -> "mainapp/api").
 func (w *Writer) Write(basename, unitPath, format string, data []byte) error {
-	var relPath string
-	if unitPath == "" {
-		// C1: flat file at {basename}.{format}
-		relPath = fmt.Sprintf("%s.%s", basename, format)
-	} else {
-		// C2/C3: directory hierarchy from dotted path
-		dirPath := strings.ReplaceAll(unitPath, ".", string(filepath.Separator))
-		relPath = filepath.Join(basename, dirPath+"."+format)
-	}
+	relPath := RelPath(basename, unitPath, format)
 
 	fullPath := filepath.Join(w.baseDir, relPath)
 
