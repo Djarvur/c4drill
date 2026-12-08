@@ -357,6 +357,89 @@ func TestWriteExpanded_OverwritesExistingFile(t *testing.T) {
 	assert.Equal(t, []byte("new content"), content)
 }
 
+// Tests for write-only-if-changed (quick 261208-ee8): rewriting a diagram
+// whose bytes did not change must keep the file's mtime, so untouched SVGs
+// stop churning VCS diffs on minimal schema edits. The different-bytes half
+// of the contract is pinned by TestWriteExpanded_OverwritesExistingFile above.
+
+// TestWrite_SameBytesTwice_PreservesMtime verifies Write skips the disk
+// rewrite when the rendered bytes are identical to what is already on file:
+// content stays correct AND the mtime is preserved exactly (no write may
+// happen — a skipped write cannot bump the timestamp).
+func TestWrite_SameBytesTwice_PreservesMtime(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	w := output.NewWriter(tmpDir)
+
+	data := []byte("unchanged diagram bytes")
+	require.NoError(t, w.Write("system", "", "svg", data))
+
+	path := filepath.Join(tmpDir, "system.svg")
+	before, err := os.Stat(path)
+	require.NoError(t, err, "stat after first write")
+
+	require.NoError(t, w.Write("system", "", "svg", data))
+
+	after, err := os.Stat(path)
+	require.NoError(t, err, "stat after second write")
+
+	require.Equal(t, before.ModTime(), after.ModTime(),
+		"writing identical bytes must not touch the file — mtime must be preserved")
+
+	//nolint:gosec // G304: Test reads from temp directory created by t.TempDir()
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, data, content, "content must stay correct")
+}
+
+// TestWrite_DifferentBytes_Overwrites verifies the other half of the
+// contract: when the rendered bytes differ, Write rewrites the file.
+func TestWrite_DifferentBytes_Overwrites(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	w := output.NewWriter(tmpDir)
+
+	require.NoError(t, w.Write("system", "", "svg", []byte("old bytes")))
+	require.NoError(t, w.Write("system", "", "svg", []byte("new bytes")))
+
+	//nolint:gosec // G304: Test reads from temp directory created by t.TempDir()
+	content, err := os.ReadFile(filepath.Join(tmpDir, "system.svg"))
+	require.NoError(t, err)
+	assert.Equal(t, []byte("new bytes"), content, "changed bytes must reach the disk")
+}
+
+// TestWriteExpanded_SameBytesTwice_PreservesMtime is the WriteExpanded twin
+// of TestWrite_SameBytesTwice_PreservesMtime: identical bytes skip the
+// rewrite, preserving the expanded diagram file's mtime.
+func TestWriteExpanded_SameBytesTwice_PreservesMtime(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	w := output.NewWriter(tmpDir)
+
+	data := []byte("unchanged expanded bytes")
+	require.NoError(t, w.WriteExpanded("system", "svg", data))
+
+	path := filepath.Join(tmpDir, "system.expanded.svg")
+	before, err := os.Stat(path)
+	require.NoError(t, err, "stat after first write")
+
+	require.NoError(t, w.WriteExpanded("system", "svg", data))
+
+	after, err := os.Stat(path)
+	require.NoError(t, err, "stat after second write")
+
+	require.Equal(t, before.ModTime(), after.ModTime(),
+		"writing identical expanded bytes must not touch the file — mtime must be preserved")
+
+	//nolint:gosec // G304: Test reads from temp directory created by t.TempDir()
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, data, content, "content must stay correct")
+}
+
 // Tests for PNG image-name helpers (issue #26): the HTML navigation doc that
 // accompanies each PNG embeds its raster sibling by bare file name, so the
 // helper must mirror the Write/WriteExpanded layout exactly.
