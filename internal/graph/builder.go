@@ -193,7 +193,7 @@ func wrapBoundaryNode(
 // as a plain node. CTX-02: UnfoldChain entries (collapsed ancestors with an
 // inserted deep-link chain) unfold the same way.
 func placeInternalEntry(boundaryCluster *Cluster, entry *view.Entry, v *view.View) {
-	if (entry.IsExpanded || entry.UnfoldChain) && len(entry.Unit.Subunits) > 0 {
+	if entryRendersAsCluster(entry) {
 		cluster := buildCluster(entry, v, renderOptsFromView(v))
 		boundaryCluster.Clusters = append(boundaryCluster.Clusters, cluster)
 
@@ -203,6 +203,21 @@ func placeInternalEntry(boundaryCluster *Cluster, entry *view.Entry, v *view.Vie
 	node := buildNode(entry, renderOptsFromView(v))
 	node.IsInCluster = true
 	boundaryCluster.Nodes = append(boundaryCluster.Nodes, node)
+}
+
+// entryRendersAsCluster reports whether the entry renders as a CLUSTER in the
+// graph: an author-declared expansion (or a CTX-02 chain-bearing collapsed
+// ancestor, C2/C3) that actually has subunits to show (D-07 — an expanded-but-
+// empty unit renders as a plain node).
+func entryRendersAsCluster(entry *view.Entry) bool {
+	return entry != nil && (entry.IsExpanded || entry.UnfoldChain) && len(entry.Unit.Subunits) > 0
+}
+
+// rendersAsClusterEntry is the path-based form of entryRendersAsCluster for
+// the edge walkers (AFE-02): an edge endpoint whose entry renders as a cluster
+// is not a legal arrow endpoint.
+func rendersAsClusterEntry(v *view.View, path string) bool {
+	return entryRendersAsCluster(v.Units[path])
 }
 
 // ensureWrapperCluster returns the wrapper cluster for a dotted ancestor path,
@@ -299,7 +314,7 @@ func buildC1ViewGraph(v *view.View, g *Graph) {
 		// CTX-02: UnfoldChain entries (collapsed ancestors with an inserted
 		// deep-link chain) unfold as clusters too, so the true
 		// link target exists as a real node inside its chain.
-		if (entry.IsExpanded || entry.UnfoldChain) && len(entry.Unit.Subunits) > 0 {
+		if entryRendersAsCluster(entry) {
 			cluster := buildVisibleCluster(entry, v, renderOptsFromView(v))
 			g.Clusters = append(g.Clusters, cluster)
 		} else {
@@ -1347,6 +1362,42 @@ func recordPairAggregate(aggs map[string]*pairAggregate, key string, link model.
 	agg.add(link)
 }
 
+// edgeHasClusterEndpoint reports an AFE-02 (owner directive 07.12.2026)
+// arrow-endpoint invariant violation for a drawn pair: either logical
+// endpoint renders as a cluster. Every drawn arrow must start and end on
+// units rendered as NODES — an expanded figure conveys containment, its
+// relationships live on its own drill-down view, and dropping (not
+// re-anchoring) is the contract: anchoring on an arbitrary child fabricates
+// relations the model does not declare (issue #23 supersession).
+func edgeHasClusterEndpoint(v *view.View, source, target string) bool {
+	return rendersAsClusterEntry(v, source) || rendersAsClusterEntry(v, target)
+}
+
+// pairEdgeKey builds the D-01/D-02 dedup key for a drawn pair: pair-only in
+// resolved views; expanded mode keeps the v1.7 technology+description key
+// (COMPAT-02). Computed purely from model data BEFORE any format-disabling
+// flag is consulted — the BUG-3 invariant: flags never change merge outcomes
+// or edge topology, only styling.
+func pairEdgeKey(v *view.View, source, target string, link model.Link) string {
+	key := source + "->" + target
+	if v.AllExpanded {
+		key += ":" + link.Technology + ":" + link.Description
+	}
+
+	return key
+}
+
+// pairPenWidth derives the D-04/D-02 binary multiplicity thickness: collapsed
+// pairs (2+ links) thicken to 2.0 in resolved views; expanded mode keeps the
+// v1.7 2.0 prominence.
+func pairPenWidth(v *view.View, pairCounts map[string]int, edgeKey string) float64 {
+	if v.AllExpanded || pairCounts[edgeKey] >= 2 {
+		return 2.0
+	}
+
+	return 0.0
+}
+
 // processOutgoingLinks processes outgoing links from a unit.
 func processOutgoingLinks(
 	v *view.View,
@@ -1365,22 +1416,13 @@ func processOutgoingLinks(
 			continue
 		}
 
-		// D-01/D-02: pair-only dedup key in resolved views; expanded mode
-		// keeps the v1.7 technology+description key (COMPAT-02). The key is
-		// computed purely from model data BEFORE any format-disabling flag is
-		// consulted — the BUG-3 invariant: flags never change merge outcomes
-		// or edge topology, only styling.
-		edgeKey := path + "->" + link.Peer
-		if v.AllExpanded {
-			edgeKey += ":" + link.Technology + ":" + link.Description
+		// AFE-02: skip links whose drawn pair touches an expanded figure.
+		if edgeHasClusterEndpoint(v, path, link.Peer) {
+			continue
 		}
 
-		// D-04/D-02: binary penwidth — collapsed pairs (2+ links) thicken to
-		// 2.0 in resolved views; expanded mode keeps the v1.7 2.0 prominence.
-		penWidth := 0.0
-		if v.AllExpanded || pairCounts[edgeKey] >= 2 {
-			penWidth = 2.0
-		}
+		edgeKey := pairEdgeKey(v, path, link.Peer, link)
+		penWidth := pairPenWidth(v, pairCounts, edgeKey)
 
 		edge := createEdge(path, link.Peer, link, sourceEntry, penWidth, renderOptsFromView(v))
 
@@ -1419,22 +1461,14 @@ func processIncomingLinks(
 			continue
 		}
 
-		// D-01/D-02: pair-only dedup key in resolved views; expanded mode
-		// keeps the v1.7 technology+description key (COMPAT-02). The key is
-		// computed purely from model data BEFORE any format-disabling flag is
-		// consulted — the BUG-3 invariant: flags never change merge outcomes
-		// or edge topology, only styling.
-		edgeKey := link.Peer + "->" + path
-		if v.AllExpanded {
-			edgeKey += ":" + link.Technology + ":" + link.Description
+		// AFE-02 mirror of the outgoing guard: skip links whose drawn pair
+		// touches an expanded figure.
+		if edgeHasClusterEndpoint(v, link.Peer, path) {
+			continue
 		}
 
-		// D-04/D-02: binary penwidth — collapsed pairs (2+ links) thicken to
-		// 2.0 in resolved views; expanded mode keeps the v1.7 2.0 prominence.
-		penWidth := 0.0
-		if v.AllExpanded || pairCounts[edgeKey] >= 2 {
-			penWidth = 2.0
-		}
+		edgeKey := pairEdgeKey(v, link.Peer, path, link)
+		penWidth := pairPenWidth(v, pairCounts, edgeKey)
 
 		sourceEntry := v.Units[link.Peer] // Source is link.Peer for incoming links
 		edge := createEdge(link.Peer, path, link, sourceEntry, penWidth, renderOptsFromView(v))

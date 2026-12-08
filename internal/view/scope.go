@@ -365,18 +365,13 @@ func resolveBoundaryLink(
 		Mirror:        link.Mirror,
 	}
 
-	// CTX-02: when the peer is a real model path strictly under the resolved
-	// depicted ancestor, register the ancestor chain as visible entries and
-	// point the edge at the TRUE target instead of the collapsed ancestor.
-	// fix 260831-01u (root-compact) guard (b): chains unfold only for genuine deep links
-	// — the source lives OUTSIDE the peer's top-level system. Links inside one
-	// top-level system resolve at the visible-container level and their true
-	// targets stay collapsed (cross-system links keep the CTX-02 contract).
-	if topLevelKey(resolvedSource) != topLevelKey(resolved) &&
-		ensureDeepLinkChain(v, m, resolved, link.Peer) {
-		resolvedLink.Peer = link.Peer
-	}
-
+	// AFE-01 (owner directive 07.12.2026): every arrow must start and end on
+	// units rendered as nodes — the C1 root never unfolds deep-link chains.
+	// The link stays pointed at `resolved` — the NEAREST VISIBLE unit (a
+	// top-level box or a visible subunit of an author-declared expansion).
+	// The root shows author-declared expansions only; the CTX-02 true-target
+	// contract lives on the C2/C3 drill-down views (registerDeepLinkChains and
+	// the cross-link resolvers keep calling ensureDeepLinkChain there).
 	return resolvedLink, true
 }
 
