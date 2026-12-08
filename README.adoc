@@ -580,9 +580,17 @@ hierarchy (v1.21):
   renders inside its complete ancestor-container chain. If a view shows a
   component three levels deep, the viewer sees it nested in its parent
   container inside its parent system, not as a flat top-level node.
-* *Deep links keep their target* — a link aimed at a deeply nested unit
-  terminates at the true target *inside* its ancestor chain, not at a
-  collapsed stand-in at the top level.
+* *Arrows land on nodes only (v1.28)* — every drawn arrow starts and ends
+  on a unit rendered as a *node*. The compact root (C1) renders expanded
+  clusters only for author-declared expansions (`properties.expanded` /
+  `unit.expanded`); a deep link into a collapsed unit resolves to its
+  nearest *visible* unit, and aggregated relations of a hidden subtree draw
+  between the nearest visible units. An arrow is never attached to an
+  expanded figure's frame — the inner detail lives on that unit's
+  drill-down view.
+* *Deep links keep their target (drill-down views)* — on the C2/C3 views a
+  link aimed at a deeply nested unit terminates at the true target *inside*
+  its ancestor chain, not at a collapsed stand-in at the top level.
 * *Expanded units show nested clusters* — an expanded unit renders its
   nested containers as clusters (with the 🔍 drill-down marker and
   explore link), not as a flat list of names.

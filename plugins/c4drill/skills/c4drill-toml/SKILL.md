@@ -438,13 +438,18 @@ type = "component"
 name = "Service"
 ```
 
-**Nesting context in rendered diagrams (v1.21, extended v1.22):**
-authors can rely on container context being preserved. Any element a
+**Nesting context in rendered diagrams (v1.21, extended v1.22, root rule
+v1.28):** authors can rely on container context being preserved. Any element a
 view depicts renders inside its complete ancestor-container chain; a
 link targeting a deeply nested unit terminates at the true target
-inside that chain (not at a collapsed top-level stand-in); and an
-expanded unit shows its nested containers as clusters (with the 🔍
-drill-down marker), not a flat list. **Ancestor wrapping (v1.22):**
+inside that chain (not at a collapsed top-level stand-in) on the
+drill-down views; and an expanded unit shows its nested containers as
+clusters (with the 🔍 drill-down marker), not a flat list. **Root view
+(v1.28):** the compact C1 shows expanded clusters only for
+author-declared expansions — every arrow starts and ends on a unit
+rendered as a node; a deep link into a collapsed unit resolves to its
+nearest visible unit and never unfolds the root. **Ancestor wrapping
+(v1.22):**
 sibling and boundary entries a view depicts render inside their
 ancestor chains too — the generator synthesises wrapper clusters
 (labelled with the container's pretty name, no 🔍, no explore link)

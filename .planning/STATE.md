@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v1.18
 milestone_name: Bold Subject Boundary
 status: Awaiting next milestone
-last_updated: "2026-10-16T21:49:00.000Z"
-last_activity: 2026-10-16 — Quick task 261016-mxp shipped (product release v1.27.0)
+last_updated: "2026-12-08T10:19:11.000Z"
+last_activity: 2026-12-08 — Quick task 261208-ee8 shipped (product release v1.29.0): stable SVG output — determinism + write-only-if-changed
 progress:
   total_phases: 1
   completed_phases: 1
@@ -27,7 +27,7 @@ See: .planning/PROJECT.md (updated 2026-09-03)
 Phase: Milestone v1.18 complete
 Plan: —
 Status: Awaiting next milestone
-Last activity: 2026-10-16 — Quick task 261016-mxp shipped (product release v1.27.0): c4d parse budget 10x + --max-expressions flag
+Last activity: 2026-12-08 — Quick task 261208-ee8 shipped (product release v1.29.0): stable SVG output — minimal schema edits rewrite only affected figures (e2e: unchanged schema → 0 rewrites, 1-line edit → 2/6)
 
 ## Performance Metrics
 
@@ -65,6 +65,8 @@ None open. (v1.15 concerns — WRAP golden churn, LBL-03 legend pin — resolved
 
 | # | Description | Date | Commit | Status | Directory |
 |---|-------------|------|--------|--------|-----------|
+| 261208-ee8 | Stable SVG output: deterministic figure enumeration via m.UnitOrder, a_graph0_N id canonicalization (byte-stable SVG across processes), write-only-if-changed output.Writer (CLI + GUI export); anchored by debug session svg-regen-all RED tests; e2e: unchanged schema → 0 rewrites, 1-line edit → 2/6 (v1.29) | 2026-12-08 | 7eb53d3 | Complete | [261208-ee8-stable-svg-output](./quick/261208-ee8-stable-svg-output/) |
+| 261207-afe | No arrows on expanded figures (owner directive 07.12.2026): C1 root stops unfolding CTX-02 deep-link chains (author-declared expansions only), builder drops cluster-endpoint edges, converter compound ltail/lhead machinery removed; deepcross golden re-pinned, README/skills root rule (v1.28) | 2026-12-07 | 08d9727 | Complete | [261207-afe-no-arrows-on-expanded-figures](./quick/261207-afe-no-arrows-on-expanded-figures/) |
 | 261016-mxp | Raise c4d parse budget 10x (valid ~110KB models tripped the hardcoded 1M pigeon bound), add --max-expressions flag (0 = uncapped), make the budget error name the limit and the flag; restore DSL-native line extraction on the named-parse (check/render) error path | 2026-10-16 | 605a892 | Complete | [261016-mxp-raise-c4d-parse-budget-and-add-flag](./quick/261016-mxp-raise-c4d-parse-budget-and-add-flag/) |
 | 260831-01u | Fix three rendering bugs from todos/pending: root diagram bloated by ancestor wrapping (bisect: ships in v1.21.0 CTX-02/CTX-03, not b2447da), --no-labels narrowed to edge labels only, edge merge made flag-invariant via builder-assigned Edge.Name | 2026-08-30 | 72afbbb | Needs Review (2 human items) | [260831-01u-fix-three-rendering-bugs-from-todos-pend](./quick/260831-01u-fix-three-rendering-bugs-from-todos-pend/) |
 

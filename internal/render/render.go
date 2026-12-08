@@ -170,6 +170,12 @@ func render(g *graph.Graph, format graphviz.Format) ([]byte, error) {
 	// anchoring stays on the box bbox.
 	if format == graphviz.SVG {
 		out = applyPipeRendering(g, out)
+
+		// Canonicalize a_graph0_N object ids to per-figure ordinals: the
+		// numeric suffix is the WASM engine's process-global object
+		// counter, which would otherwise leak into the output bytes
+		// (quick 261208-ee8).
+		out = applyStableGraphIDs(out)
 	}
 
 	return out, nil

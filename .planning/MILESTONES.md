@@ -1,3 +1,20 @@
+## Quick 261208-ee8 Stable SVG Output (Shipped: 2026-12-08 — product release v1.29.0, PR #60, tag on 02b2517)
+
+Quick task (not a milestone). User report: minimal schema-description edits
+regenerated ALL SVGs. Root cause (debug session svg-regen-all): no
+dirty-checking anywhere + byte nondeterminism (map-range figure order in
+collectExpandedPaths, go-graphviz WASM process-global object counter leaking
+into a_graph0_N ids). Delivered: deterministic figure enumeration via
+parser.Model.UnitOrder, a_graph0_N id canonicalization in render()'s SVG
+post-processing (byte-stable output across processes), and a write-if-changed
+guard in output.Writer (CLI + GUI export inherit). E2E proof: unchanged schema
+→ zero output files rewritten; one-line edit → exactly the 2/6 figures whose
+bytes change. Deferred (owner decisions): per-figure render-skip cache;
+one-time regeneration of committed example SVGs. See
+[quick/261208-ee8-stable-svg-output](./quick/261208-ee8-stable-svg-output/).
+
+---
+
 ## Quick 261016-mxp Parse Budget (Shipped: 2026-10-16 — product release v1.27.0)
 
 Quick task (not a milestone). User report: valid single-file .c4d models around
