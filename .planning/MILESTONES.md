@@ -1,3 +1,22 @@
+## Quick 261209-1kf Per-Figure Render-Skip Cache (Shipped: 2026-12-09 — not yet tagged)
+
+Quick task (not a milestone). Owner decision following the svg-regen-all
+resolution: beyond not REWRITING untouched SVGs (v1.29.0), also skip the
+RENDER itself — the expensive go-graphviz WASM layout call — for figures
+whose inputs are unchanged. Delivered: render.InputHash (sha256 over the
+engine token via debug.ReadBuildInfo + format + effective LabelRatio + graph
+JSON — the graph embodies every enumerated cache-key input), rendercache.Cache
+(fail-open .c4drill-render-cache.json manifest; a skip requires input-hash
+match AND byte-identical disk output, so a skip is provably byte-equivalent
+to a render and tampering/deletion self-heal), and CLI+GUI wiring through one
+shared helper (png and plantuml figures keep full renders in v1). E2e proof:
+unchanged schema → zero renders (manifest mtime unchanged); the one-line
+PostgreSQL edit re-renders exactly the 2 ground-truth figures. Deferred:
+releasing as v1.30.0. See
+[quick/261209-1kf-per-figure-render-skip-cache](./quick/261209-1kf-per-figure-render-skip-cache/).
+
+---
+
 ## Quick 261208-ee8 Stable SVG Output (Shipped: 2026-12-08 — product release v1.29.0, PR #60, tag on 02b2517)
 
 Quick task (not a milestone). User report: minimal schema-description edits

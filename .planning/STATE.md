@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v1.18
 milestone_name: Bold Subject Boundary
 status: Awaiting next milestone
-last_updated: "2026-12-08T10:19:11.000Z"
-last_activity: 2026-12-08 — Quick task 261208-ee8 shipped (product release v1.29.0): stable SVG output — determinism + write-only-if-changed
+last_updated: "2026-12-09T01:56:00.000Z"
+last_activity: 2026-12-09 — Quick task 261209-1kf: per-figure render-skip cache (sha256 input hash + fail-open manifest; CLI + GUI skip the WASM layout for unchanged figures)
 progress:
   total_phases: 1
   completed_phases: 1
@@ -27,7 +27,7 @@ See: .planning/PROJECT.md (updated 2026-09-03)
 Phase: Milestone v1.18 complete
 Plan: —
 Status: Awaiting next milestone
-Last activity: 2026-12-08 — Quick task 261208-ee8 shipped (product release v1.29.0): stable SVG output — minimal schema edits rewrite only affected figures (e2e: unchanged schema → 0 rewrites, 1-line edit → 2/6)
+Last activity: 2026-12-09 — Quick task 261209-1kf: per-figure render-skip cache — unchanged figures skip the go-graphviz WASM layout entirely (e2e: unchanged schema → zero renders, manifest mtime unchanged; one-line edit → exactly the 2 ground-truth figures re-rendered)
 
 ## Performance Metrics
 
@@ -65,6 +65,7 @@ None open. (v1.15 concerns — WRAP golden churn, LBL-03 legend pin — resolved
 
 | # | Description | Date | Commit | Status | Directory |
 |---|-------------|------|--------|--------|-----------|
+| 261209-1kf | Per-figure render-skip cache: render.InputHash (sha256 over engine token + format + LabelRatio + graph JSON), rendercache.Cache fail-open manifest (.c4drill-render-cache.json) — skip iff input hash matches AND disk output byte-identical; CLI processView + GUI exportView wired through the same helper, png/plantuml excluded in v1; EE8 anchors green unmodified; e2e: unchanged schema → zero renders (manifest mtime unchanged), one-line edit → exactly the 2 ground-truth figures | 2026-12-09 | 385561f | Complete | [261209-1kf-per-figure-render-skip-cache](./quick/261209-1kf-per-figure-render-skip-cache/) |
 | 261208-ee8 | Stable SVG output: deterministic figure enumeration via m.UnitOrder, a_graph0_N id canonicalization (byte-stable SVG across processes), write-only-if-changed output.Writer (CLI + GUI export); anchored by debug session svg-regen-all RED tests; e2e: unchanged schema → 0 rewrites, 1-line edit → 2/6 (v1.29) | 2026-12-08 | 7eb53d3 | Complete | [261208-ee8-stable-svg-output](./quick/261208-ee8-stable-svg-output/) |
 | 261207-afe | No arrows on expanded figures (owner directive 07.12.2026): C1 root stops unfolding CTX-02 deep-link chains (author-declared expansions only), builder drops cluster-endpoint edges, converter compound ltail/lhead machinery removed; deepcross golden re-pinned, README/skills root rule (v1.28) | 2026-12-07 | 08d9727 | Complete | [261207-afe-no-arrows-on-expanded-figures](./quick/261207-afe-no-arrows-on-expanded-figures/) |
 | 261016-mxp | Raise c4d parse budget 10x (valid ~110KB models tripped the hardcoded 1M pigeon bound), add --max-expressions flag (0 = uncapped), make the budget error name the limit and the flag; restore DSL-native line extraction on the named-parse (check/render) error path | 2026-10-16 | 605a892 | Complete | [261016-mxp-raise-c4d-parse-budget-and-add-flag](./quick/261016-mxp-raise-c4d-parse-budget-and-add-flag/) |
