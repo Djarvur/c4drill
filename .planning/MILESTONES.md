@@ -1,4 +1,4 @@
-## Quick 261209-1kf Per-Figure Render-Skip Cache (Shipped: 2026-12-09 — not yet tagged)
+## Quick 261209-1kf Per-Figure Render-Skip Cache (Shipped: 2026-12-09 — product release v1.30.0, tag on e914008)
 
 Quick task (not a milestone). Owner decision following the svg-regen-all
 resolution: beyond not REWRITING untouched SVGs (v1.29.0), also skip the
